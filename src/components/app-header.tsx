@@ -1,0 +1,47 @@
+/**
+ * Application shell header.
+ *
+ * Org switcher, theme toggle, user button — all from Clerk's
+ * components or the theme system. No hand-written login forms.
+ */
+
+"use client";
+
+import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
+import { ThemeToggle } from "./theme-toggle";
+
+export function AppHeader() {
+  return (
+    <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-3">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-semibold tracking-tight text-foreground">
+          clew
+        </span>
+        <span className="text-border">|</span>
+        <OrganizationSwitcher
+          hidePersonal
+          afterCreateOrganizationUrl="/"
+          afterLeaveOrganizationUrl="/"
+          afterSelectOrganizationUrl="/"
+          appearance={{
+            elements: {
+              rootBox: "flex items-center",
+              organizationSwitcherTrigger:
+                "text-xs px-1.5 py-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors",
+            },
+          }}
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <UserButton
+          appearance={{
+            elements: {
+              avatarBox: "h-5 w-5",
+            },
+          }}
+        />
+      </div>
+    </header>
+  );
+}

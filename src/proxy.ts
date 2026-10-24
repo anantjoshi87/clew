@@ -1,8 +1,18 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
-import { updateSession } from "../utils/supabase/middleware";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-export default clerkMiddleware(async (_auth, request) => {
-  return updateSession(request);
+/**
+ * Public routes that don't require authentication.
+ * Everything else redirects to sign-in before anything renders.
+ */
+const isPublicRoute = createRouteMatcher([
+  "/sign-in(.*)",
+  "/sign-up(.*)",
+]);
+
+export default clerkMiddleware(async (auth, request) => {
+  if (!isPublicRoute(request)) {
+    await auth.protect();
+  }
 });
 
 export const config = {
