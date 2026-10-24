@@ -8,6 +8,7 @@
 "use client";
 
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 import { ThemeToggle } from "./theme-toggle";
 
 export function AppHeader() {
@@ -23,7 +24,9 @@ export function AppHeader() {
           afterCreateOrganizationUrl="/"
           afterLeaveOrganizationUrl="/"
           afterSelectOrganizationUrl="/"
+          organizationProfileProps={{ appearance: clerkAppearance }}
           appearance={{
+            ...clerkAppearance,
             elements: {
               rootBox: "flex items-center",
               organizationSwitcherTrigger:
@@ -38,7 +41,9 @@ export function AppHeader() {
       <div className="flex items-center gap-2">
         <ThemeToggle />
         <UserButton
+          userProfileProps={{ appearance: clerkAppearance }}
           appearance={{
+            ...clerkAppearance,
             elements: {
               avatarBox: "h-5 w-5",
             },
