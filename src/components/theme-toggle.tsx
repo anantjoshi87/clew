@@ -1,30 +1,27 @@
 /**
- * Theme toggle: cycles system → light → dark → system.
+ * Theme toggle switches between light and dark.
  * Small, dense — just an icon button in the header.
  */
 
 "use client";
 
 import { useTheme } from "./theme-provider";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 
 const icons = {
-  system: Monitor,
   light: Sun,
   dark: Moon,
 } as const;
 
-const next: Record<string, "system" | "light" | "dark"> = {
-  system: "light",
+const next = {
   light: "dark",
-  dark: "system",
-};
+  dark: "light",
+} as const;
 
-const labels: Record<string, string> = {
-  system: "Follow system",
+const labels = {
   light: "Light mode",
   dark: "Dark mode",
-};
+} as const;
 
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();

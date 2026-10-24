@@ -14,8 +14,8 @@ export function AppHeader() {
   return (
     <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-3">
       <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold tracking-tight text-foreground">
-          clew
+        <span className="text-sm font-semibold tracking-tight text-foreground">
+          Clew
         </span>
         <span className="text-border">|</span>
         <OrganizationSwitcher
@@ -27,7 +27,10 @@ export function AppHeader() {
             elements: {
               rootBox: "flex items-center",
               organizationSwitcherTrigger:
-                "text-xs px-1.5 py-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors",
+                "text-xs px-1.5 py-0.5 rounded hover:bg-accent text-foreground hover:text-foreground transition-colors",
+            },
+            variables: {
+              colorForeground: "var(--foreground)",
             },
           }}
         />

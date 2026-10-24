@@ -18,8 +18,8 @@ around it.
   removing one is configuration, not a code change.
 - Signed-out visitors to a protected route get sent to the login screen before
   anything renders.
-- A theme control with three states: follow the system, force light, force
-  dark. Written to the root element so the colour tokens key off it.
+- A theme control that switches between light and dark. Written to the root
+  element so the colour tokens key off it.
 - The application shell everything later renders inside.
 
 ## Constraints
@@ -53,8 +53,7 @@ around it.
    and signing in from there lands in that organization's workspace.
 3. Read the current organization in a server component and render it. It's there
    on the first paint, not after a client-side hydration.
-4. Switch the theme, reload, the choice is still there. All three states work,
-   and forcing light while the system is dark actually wins.
+4. Switch between light and dark, reload, and confirm the choice is still there.
 5. Visit a protected route while signed out, get redirected to login. Confirm in
    the network tab that the page's HTML was never sent.
 

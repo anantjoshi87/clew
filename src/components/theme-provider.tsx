@@ -1,5 +1,5 @@
 /**
- * Theme provider with three states: system, light, dark.
+ * Theme provider with two states: light and dark.
  *
  * Writes the resolved class to <html> so Tailwind's dark: variant
  * and the CSS custom properties key off it. Choice is persisted
@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from "react";
 
-type ThemeChoice = "system" | "light" | "dark";
+type ThemeChoice = "light" | "dark";
 
 interface ThemeContextValue {
   theme: ThemeChoice;
@@ -28,7 +28,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "system",
+  theme: "light",
   setTheme: () => {},
 });
 
@@ -36,19 +36,18 @@ const STORAGE_KEY = "clew-theme";
 
 function applyTheme(choice: ThemeChoice) {
   const root = document.documentElement;
-  if (choice === "system") {
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)",
-    ).matches;
-    root.classList.toggle("dark", prefersDark);
-  } else {
-    root.classList.toggle("dark", choice === "dark");
-  }
+  root.classList.toggle("dark", choice === "dark");
 }
 
 function readStoredTheme(): ThemeChoice {
-  if (typeof window === "undefined") return "system";
-  return (localStorage.getItem(STORAGE_KEY) as ThemeChoice | null) ?? "system";
+  if (typeof window === "undefined") return "light";
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored === "light" || stored === "dark") return stored;
+
+  // Resolve the previous system setting once so older saved preferences remain useful.
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -62,7 +61,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getSnapshot = useCallback(() => themeRef.current, []);
-  const getServerSnapshot = useCallback((): ThemeChoice => "system", []);
+  const getServerSnapshot = useCallback((): ThemeChoice => "light", []);
 
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
@@ -74,18 +73,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     listenersRef.current.forEach((fn) => fn());
   }, []);
 
-  // Apply theme on mount and listen for system preference changes
+  // Apply the saved choice on mount; changes happen only through the toggle.
   useEffect(() => {
     applyTheme(themeRef.current);
-
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = () => {
-      if (themeRef.current === "system") {
-        applyTheme("system");
-      }
-    };
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
   }, []);
 
   return (
