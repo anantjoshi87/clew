@@ -2,6 +2,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 import { ThemeProvider } from "@/components/theme-provider";
 import "@/lib/env"; // Crash on boot if env is missing
 import "./globals.css";
@@ -25,7 +26,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={cn("h-full antialiased", geist.variable, geistMono.variable)}
     >
       <body className="h-full bg-background text-foreground">
-        <ClerkProvider>
+        <ClerkProvider
+          appearance={clerkAppearance}
+        >
           <ThemeProvider>{children}</ThemeProvider>
         </ClerkProvider>
       </body>
