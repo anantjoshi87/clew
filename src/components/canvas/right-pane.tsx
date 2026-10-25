@@ -18,8 +18,8 @@ interface RightPaneProps {
 
 export function RightPane({ selected }: RightPaneProps) {
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-border bg-background select-none">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
+    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-border bg-zinc-50 dark:bg-zinc-900 select-none">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-zinc-100/50 dark:bg-zinc-900/80 px-3">
         <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Details
         </span>

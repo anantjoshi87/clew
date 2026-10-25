@@ -25,8 +25,12 @@ import {
   Controls,
   useReactFlow,
   ReactFlowProvider,
+  BaseEdge,
+  getBezierPath,
+  Position,
   type Node,
   type Edge,
+  type EdgeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
@@ -37,8 +41,61 @@ import { computeLayout } from "@/lib/graph/layout";
 import { useTheme } from "@/components/theme-provider";
 import { FolderNode, type FolderNodeData } from "./folder-node";
 
+function CustomEdge(props: EdgeProps) {
+  const {
+    id,
+    source,
+    target,
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+    sourcePosition,
+    targetPosition,
+    style,
+    markerEnd,
+  } = props;
+
+  // Handle intra-folder connections (both endpoints on same folder panel)
+  if (source === target) {
+    const isLeft =
+      sourcePosition === Position.Left && targetPosition === Position.Left;
+    const isRight =
+      sourcePosition === Position.Right && targetPosition === Position.Right;
+
+    if (isLeft || isRight) {
+      const dy = targetY - sourceY;
+      const dist = Math.abs(dy);
+      // Bow outwards into canvas margin proportional to row distance
+      const bow = Math.min(36, Math.max(16, dist * 0.45));
+      const cX = isLeft ? sourceX - bow : sourceX + bow;
+      const path = `M ${sourceX} ${sourceY} C ${cX} ${sourceY}, ${cX} ${targetY}, ${targetX} ${targetY}`;
+      return (
+        <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
+      );
+    }
+  }
+
+  const [edgePath] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+  });
+
+  return (
+    <BaseEdge id={id} path={edgePath} style={style} markerEnd={markerEnd} />
+  );
+}
+
 const nodeTypes = {
   folder: FolderNode,
+};
+
+const edgeTypes = {
+  custom: CustomEdge,
 };
 
 interface GraphCanvasInnerProps {
@@ -311,13 +368,13 @@ function GraphCanvasInner({
         if (isOut) {
           // Spec: Outgoing is amber
           stroke = "#f59e0b";
-          strokeWidth = 2;
+          strokeWidth = 1.25;
           opacity = 1;
           zIndex = 2;
         } else if (isIn) {
           // Spec: Incoming is green
           stroke = "#10b981";
-          strokeWidth = 2;
+          strokeWidth = 1.25;
           opacity = 1;
           zIndex = 2;
         } else {
@@ -338,7 +395,7 @@ function GraphCanvasInner({
         target: ge.targetNodeId,
         sourceHandle: ge.sourceHandle,
         targetHandle: ge.targetHandle,
-        type: "bezier",
+        type: "custom",
         style: {
           stroke,
           strokeWidth,
@@ -362,7 +419,7 @@ function GraphCanvasInner({
 
   return (
     <div
-      className="h-full w-full relative"
+      className="h-full w-full relative bg-white dark:bg-black"
       onClick={() => {
         setSelectedId(null);
         if (onSelectDetail) onSelectDetail(null);
@@ -372,7 +429,9 @@ function GraphCanvasInner({
         nodes={rfNodes}
         edges={rfEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         colorMode={theme}
+        className="bg-white dark:bg-black"
         elevateEdgesOnSelect={false}
         fitView
         fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
@@ -380,7 +439,11 @@ function GraphCanvasInner({
         maxZoom={1.5}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={16} size={1} color="var(--border)" />
+        <Background
+          gap={16}
+          size={1}
+          color={theme === "dark" ? "#27272a" : "var(--border)"}
+        />
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>

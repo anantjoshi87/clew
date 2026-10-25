@@ -30,11 +30,6 @@ export function deriveGraphEdges(
     if (!existingNodeIds.has(sourceNodeId) || !existingNodeIds.has(targetNodeId))
       continue;
 
-    // Internal dependencies within the same folder node are not drawn as canvas edges
-    if (sourceNodeId === targetNodeId) {
-      continue;
-    }
-
     const isSourceOpen = openNodeIds.has(sourceNodeId);
     const isTargetOpen = openNodeIds.has(targetNodeId);
 
@@ -45,19 +40,42 @@ export function deriveGraphEdges(
         sourceNodeId === selectedId ||
         targetNodeId === selectedId);
 
-    // For unselected edges, only show if endpoints in open panels are currently visible
-    if (!isConnectedToSelection && visibleFilesByFolder) {
-      if (isSourceOpen) {
-        const sourceVisibleFiles = visibleFilesByFolder.get(sourceNodeId);
-        if (!sourceVisibleFiles || !sourceVisibleFiles.has(raw.sourceFile)) {
-          continue;
-        }
+    // Internal dependencies within the same folder node
+    if (sourceNodeId === targetNodeId) {
+      // Only draw intra-folder edges when the folder is open, a file inside it is selected,
+      // and both source and target files are currently visible in the open panel
+      const isFileInFolderSelected =
+        isSourceOpen &&
+        selectedId != null &&
+        (raw.sourceFile === selectedId || raw.targetFile === selectedId);
+
+      if (!isFileInFolderSelected) {
+        continue;
       }
 
-      if (isTargetOpen) {
-        const targetVisibleFiles = visibleFilesByFolder.get(targetNodeId);
-        if (!targetVisibleFiles || !targetVisibleFiles.has(raw.targetFile)) {
-          continue;
+      const visibleFiles = visibleFilesByFolder?.get(sourceNodeId);
+      if (
+        !visibleFiles ||
+        !visibleFiles.has(raw.sourceFile) ||
+        !visibleFiles.has(raw.targetFile)
+      ) {
+        continue;
+      }
+    } else {
+      // For unselected edges between different nodes, only show if endpoints in open panels are currently visible
+      if (!isConnectedToSelection && visibleFilesByFolder) {
+        if (isSourceOpen) {
+          const sourceVisibleFiles = visibleFilesByFolder.get(sourceNodeId);
+          if (!sourceVisibleFiles || !sourceVisibleFiles.has(raw.sourceFile)) {
+            continue;
+          }
+        }
+
+        if (isTargetOpen) {
+          const targetVisibleFiles = visibleFilesByFolder.get(targetNodeId);
+          if (!targetVisibleFiles || !targetVisibleFiles.has(raw.targetFile)) {
+            continue;
+          }
         }
       }
     }
@@ -66,17 +84,29 @@ export function deriveGraphEdges(
     let sourceHandle: string | undefined;
     let targetHandle: string | undefined;
 
-    if (isSourceOpen) {
-      const sourceVisibleFiles = visibleFilesByFolder?.get(sourceNodeId);
-      if (sourceVisibleFiles?.has(raw.sourceFile)) {
-        sourceHandle = `source-${raw.sourceFile}`;
-      }
-    }
-
-    if (isTargetOpen) {
-      const targetVisibleFiles = visibleFilesByFolder?.get(targetNodeId);
-      if (targetVisibleFiles?.has(raw.targetFile)) {
+    if (sourceNodeId === targetNodeId) {
+      if (raw.targetFile === selectedId) {
+        // Incoming dependency to selected file: connect on left handles
+        sourceHandle = `intra-source-${raw.sourceFile}`;
         targetHandle = `target-${raw.targetFile}`;
+      } else {
+        // Outgoing dependency from selected file: connect on right handles
+        sourceHandle = `source-${raw.sourceFile}`;
+        targetHandle = `intra-target-${raw.targetFile}`;
+      }
+    } else {
+      if (isSourceOpen) {
+        const sourceVisibleFiles = visibleFilesByFolder?.get(sourceNodeId);
+        if (sourceVisibleFiles?.has(raw.sourceFile)) {
+          sourceHandle = `source-${raw.sourceFile}`;
+        }
+      }
+
+      if (isTargetOpen) {
+        const targetVisibleFiles = visibleFilesByFolder?.get(targetNodeId);
+        if (targetVisibleFiles?.has(raw.targetFile)) {
+          targetHandle = `target-${raw.targetFile}`;
+        }
       }
     }
 

@@ -30,9 +30,9 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
   } | null>(null);
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-zinc-50 dark:bg-zinc-900 text-foreground">
       {/* Top canvas bar */}
-      <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-3">
+      <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-zinc-50 dark:bg-zinc-900 px-3">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-xs tracking-tight text-foreground">
             Clew
@@ -68,7 +68,7 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
 
         {/* Center: Graph Canvas */}
         <main
-          className="flex-1 min-w-0 h-full relative overflow-hidden bg-background"
+          className="flex-1 min-w-0 h-full relative overflow-hidden bg-white dark:bg-black"
           data-testid="canvas-center"
         >
           <GraphCanvas

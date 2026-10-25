@@ -119,7 +119,7 @@ export const FolderNode = memo(function FolderNode({
 
   React.useEffect(() => {
     updateNodeInternals(folder);
-  }, [isOpen, folder, scrollIndex, visibleFileSet, updateNodeInternals]);
+  }, [isOpen, folder, scrollIndex, visibleFileSet, selectedId, updateNodeInternals]);
 
   const isSelected = selectedId === folder;
   const isOwnerOfSelectedFile =
@@ -134,11 +134,10 @@ export const FolderNode = memo(function FolderNode({
     // Folded module node
     return (
       <div
-        className={`group relative flex flex-col justify-between rounded border transition-opacity cursor-pointer select-none bg-card text-card-foreground shadow-xs ${
-          isSelected
+        className={`group relative flex flex-col justify-between rounded border transition-opacity cursor-pointer select-none bg-card text-card-foreground shadow-xs ${isSelected
             ? "border-blue-500 ring-2 ring-blue-500/30"
             : "border-border hover:border-foreground/50"
-        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+          } ${isDimmed ? "opacity-25" : "opacity-100"}`}
         style={{ width: actualWidth, height: actualHeight }}
         onClick={(e) => {
           e.stopPropagation();
@@ -201,11 +200,10 @@ export const FolderNode = memo(function FolderNode({
   // Opened folder panel
   return (
     <div
-      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md transition-opacity select-none overflow-hidden ${
-        isSelected
+      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md transition-opacity select-none overflow-hidden ${isSelected
           ? "border-blue-500 ring-2 ring-blue-500/30"
           : "border-border"
-      } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
       style={{ width: actualWidth, minHeight: actualHeight }}
     >
       {/* Panel Header */}
@@ -240,7 +238,7 @@ export const FolderNode = memo(function FolderNode({
       {/* File Rows with scrolling */}
       <div
         ref={scrollContainerRef}
-        className="nowheel nopan flex flex-col py-0.5 overflow-y-auto max-h-[240px] divide-y divide-border/20"
+        className="nowheel nopan flex flex-col py-0.5 overflow-y-auto overflow-x-hidden max-h-[240px] divide-y divide-border/20"
         onScroll={handleScroll}
       >
         {files.map((file, idx) => {
@@ -263,13 +261,12 @@ export const FolderNode = memo(function FolderNode({
           return (
             <div
               key={file.path}
-              className={`relative flex h-6 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer transition-colors ${
-                isFileSelected
+              className={`relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer transition-colors ${isFileSelected
                   ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium ring-1 ring-inset ring-blue-500/40"
                   : isConnected
-                  ? "text-foreground font-medium"
-                  : "text-foreground"
-              } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
+                    ? "text-foreground font-medium"
+                    : "text-foreground"
+                } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectFile(file.path);
@@ -277,12 +274,20 @@ export const FolderNode = memo(function FolderNode({
             >
               {/* Target handle for this specific file row (only when visible) */}
               {isHandleVisible && (
-                <Handle
-                  type="target"
-                  position={Position.Left}
-                  id={`target-${file.path}`}
-                  className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
-                />
+                <>
+                  <Handle
+                    type="target"
+                    position={Position.Left}
+                    id={`target-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
+                  />
+                  <Handle
+                    type="source"
+                    position={Position.Left}
+                    id={`intra-source-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-transparent !border-none"
+                  />
+                </>
               )}
 
               {/* File kind swatch */}
@@ -294,30 +299,43 @@ export const FolderNode = memo(function FolderNode({
 
               {/* Filename */}
               <span
-                className="truncate font-mono text-[11px] leading-none"
+                className="truncate min-w-0 font-mono text-[11px] leading-none"
                 title={file.relativePath}
               >
                 {file.name}
               </span>
 
               {/* File fan-in/fan-out metrics */}
-              <span className="ml-auto font-mono text-[10px] text-muted-foreground shrink-0 pl-2">
+              <span className="ml-auto font-mono text-[10px] text-muted-foreground shrink-0 pl-2 flex items-center gap-1.5">
                 {file.fanIn > 0 && (
-                  <span className="text-emerald-600 dark:text-emerald-400 mr-1">
+                  <span title="fan-in (incoming)" className="text-emerald-600 dark:text-emerald-400">
                     ↓{file.fanIn}
                   </span>
                 )}
-                {file.lines}L
+                {file.fanOut > 0 && (
+                  <span title="fan-out (outgoing)" className="text-amber-600 dark:text-amber-400">
+                    ↑{file.fanOut}
+                  </span>
+                )}
+                <span>{file.lines}L</span>
               </span>
 
               {/* Source handle for this specific file row (only when visible) */}
               {isHandleVisible && (
-                <Handle
-                  type="source"
-                  position={Position.Right}
-                  id={`source-${file.path}`}
-                  className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
-                />
+                <>
+                  <Handle
+                    type="source"
+                    position={Position.Right}
+                    id={`source-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
+                  />
+                  <Handle
+                    type="target"
+                    position={Position.Right}
+                    id={`intra-target-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-transparent !border-none"
+                  />
+                </>
               )}
             </div>
           );

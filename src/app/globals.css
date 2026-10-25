@@ -205,8 +205,18 @@
 }
 
 /* Sleek scrollbar for panel file lists */
+.nowheel {
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+}
 .nowheel::-webkit-scrollbar {
   width: 4px;
+  height: 0px !important;
+}
+.nowheel::-webkit-scrollbar:horizontal {
+  display: none !important;
+  height: 0px !important;
+  width: 0px !important;
 }
 .nowheel::-webkit-scrollbar-track {
   background: transparent;
@@ -226,6 +236,12 @@
 
 .react-flow__nodes {
   z-index: 5 !important;
+}
+
+/* Black background for graph canvas in dark mode */
+.dark .react-flow,
+.react-flow.dark {
+  background-color: #000000 !important;
 }
 
 
