@@ -133,3 +133,99 @@
     @apply font-sans;
   }
 }
+
+/* React Flow Controls dark/light theme integration */
+:root {
+  --xy-controls-button-background-color: oklch(1 0 0);
+  --xy-controls-button-background-color-hover: oklch(0.97 0 0);
+  --xy-controls-button-color: oklch(0.145 0 0);
+  --xy-controls-button-color-hover: oklch(0.145 0 0);
+  --xy-controls-button-border-color: oklch(0.922 0 0);
+}
+
+.dark {
+  --xy-controls-button-background-color: oklch(0.205 0 0);
+  --xy-controls-button-background-color-hover: oklch(0.269 0 0);
+  --xy-controls-button-color: oklch(0.985 0 0);
+  --xy-controls-button-color-hover: oklch(1 0 0);
+  --xy-controls-button-border-color: oklch(1 0 0 / 10%);
+}
+
+.react-flow__controls {
+  border-radius: var(--radius-sm, 4px) !important;
+  overflow: hidden !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 1px 4px 0 rgb(0 0 0 / 0.15) !important;
+}
+
+.react-flow__controls-button {
+  background-color: var(--card) !important;
+  color: var(--foreground) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+.react-flow__controls-button:hover {
+  background-color: var(--accent) !important;
+  color: var(--accent-foreground) !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+.react-flow__controls-button svg {
+  fill: currentColor !important;
+}
+
+/* Explicit dark mode rules */
+.dark .react-flow__controls,
+.react-flow.dark .react-flow__controls {
+  border-color: oklch(1 0 0 / 12%) !important;
+  box-shadow: 0 2px 8px 0 rgb(0 0 0 / 0.5) !important;
+}
+
+.dark .react-flow__controls-button,
+.react-flow.dark .react-flow__controls-button {
+  background-color: oklch(0.205 0 0) !important;
+  color: oklch(0.985 0 0) !important;
+  border-bottom: 1px solid oklch(1 0 0 / 10%) !important;
+}
+
+.dark .react-flow__controls-button:hover,
+.react-flow.dark .react-flow__controls-button:hover {
+  background-color: oklch(0.269 0 0) !important;
+  color: oklch(1 0 0) !important;
+}
+
+.dark .react-flow__controls-button svg,
+.react-flow.dark .react-flow__controls-button svg {
+  fill: oklch(0.985 0 0) !important;
+}
+
+/* Sleek scrollbar for panel file lists */
+.nowheel::-webkit-scrollbar {
+  width: 4px;
+}
+.nowheel::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nowheel::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 2px;
+}
+.nowheel::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+/* Ensure canvas edges always render below nodes so lines never obscure folder text */
+.react-flow__edges {
+  z-index: 1 !important;
+}
+
+.react-flow__nodes {
+  z-index: 5 !important;
+}
+
+

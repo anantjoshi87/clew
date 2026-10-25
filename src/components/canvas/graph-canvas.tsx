@@ -1,0 +1,396 @@
+/**
+ * Interactive React Flow graph canvas.
+ *
+ * Implements:
+ *  - Folded module nodes opening into panels on click
+ *  - Panel header click closes panel
+ *  - Node height carrying fan-in
+ *  - File row selection with incoming (green) and outgoing (amber) edge highlighting
+ *  - Deterministic Dagre layout
+ *  - Refit-on-open that only ever zooms out, never in
+ */
+
+"use client";
+
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+} from "react";
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  useReactFlow,
+  ReactFlowProvider,
+  type Node,
+  type Edge,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+
+import type { ParsedFile, ParsedEdge } from "../../../parser/types";
+import { computeFoldedNodes } from "@/lib/graph/folding";
+import { deriveGraphEdges } from "@/lib/graph/edges";
+import { computeLayout } from "@/lib/graph/layout";
+import { useTheme } from "@/components/theme-provider";
+import { FolderNode, type FolderNodeData } from "./folder-node";
+
+const nodeTypes = {
+  folder: FolderNode,
+};
+
+interface GraphCanvasInnerProps {
+  files: ParsedFile[];
+  rawEdges: ParsedEdge[];
+  onSelectDetail?: (selected: { type: "node" | "file"; id: string; file?: ParsedFile } | null) => void;
+}
+
+function GraphCanvasInner({
+  files,
+  rawEdges,
+  onSelectDetail,
+}: GraphCanvasInnerProps) {
+  const { fitView, getZoom } = useReactFlow();
+  const [openNodeIds, setOpenNodeIds] = useState<Set<string>>(new Set());
+  const [visibleRanges, setVisibleRanges] = useState<
+    Map<string, { start: number; end: number }>
+  >(new Map());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { theme } = useTheme();
+
+  // 1. Compute folded nodes (stable pure function)
+  const { nodes: foldedNodes, fileToNodeId } = useMemo(() => {
+    return computeFoldedNodes(files, rawEdges);
+  }, [files, rawEdges]);
+
+  // Set of valid node IDs
+  const existingNodeIds = useMemo(() => {
+    return new Set(foldedNodes.map((n) => n.id));
+  }, [foldedNodes]);
+
+  // Map file path to ParsedFile
+  const fileByPath = useMemo(() => {
+    const map = new Map<string, ParsedFile>();
+    for (const f of files) {
+      map.set(f.path, f);
+    }
+    return map;
+  }, [files]);
+
+  // 2. Compute deterministic layout with Dagre
+  const { positionedNodes } = useMemo(() => {
+    // Initial edge list for Dagre (coarse inter-node connections)
+    const initialEdges = deriveGraphEdges(
+      rawEdges,
+      fileToNodeId,
+      existingNodeIds,
+      openNodeIds
+    );
+    return computeLayout(foldedNodes, initialEdges, openNodeIds);
+  }, [foldedNodes, rawEdges, fileToNodeId, existingNodeIds, openNodeIds]);
+
+  // Derive visible files for open panels (defaults to first 10 files if un-scrolled)
+  const visibleFilesByFolder = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    const VISIBLE_COUNT = 10;
+
+    for (const pn of positionedNodes) {
+      if (!pn.isOpen) continue;
+      const range = visibleRanges.get(pn.folder) ?? {
+        start: 0,
+        end: Math.min(pn.files.length, VISIBLE_COUNT),
+      };
+      const visibleFiles = new Set(
+        pn.files.slice(range.start, range.end).map((f) => f.path)
+      );
+      map.set(pn.folder, visibleFiles);
+    }
+
+    return map;
+  }, [positionedNodes, visibleRanges]);
+
+  // 3. Derive accurate canvas edges (connecting to rows when open, filtered to visible files)
+  const graphEdges = useMemo(() => {
+    return deriveGraphEdges(
+      rawEdges,
+      fileToNodeId,
+      existingNodeIds,
+      openNodeIds,
+      visibleFilesByFolder,
+      selectedId
+    );
+  }, [
+    rawEdges,
+    fileToNodeId,
+    existingNodeIds,
+    openNodeIds,
+    visibleFilesByFolder,
+    selectedId,
+  ]);
+
+  // 4. Determine connected IDs for dimming when an element is selected
+  const connectedIds = useMemo(() => {
+    const connected = new Set<string>();
+
+    if (!selectedId) {
+      return connected;
+    }
+
+    connected.add(selectedId);
+
+    // If a file is selected, its owning folder node is always kept at full strength
+    const ownerNodeId = fileToNodeId.get(selectedId);
+    if (ownerNodeId) {
+      connected.add(ownerNodeId);
+    }
+
+    for (const edge of rawEdges) {
+      if (!edge.isResolved || !edge.targetFile) continue;
+      const sNode = fileToNodeId.get(edge.sourceFile);
+      const tNode = fileToNodeId.get(edge.targetFile);
+
+      // Node-level selection
+      if (selectedId === sNode) {
+        if (tNode) {
+          connected.add(tNode);
+          connected.add(edge.targetFile);
+        }
+      }
+      if (selectedId === tNode) {
+        if (sNode) {
+          connected.add(sNode);
+          connected.add(edge.sourceFile);
+        }
+      }
+
+      // File-level selection
+      if (selectedId === edge.sourceFile) {
+        connected.add(edge.targetFile);
+        if (sNode) connected.add(sNode);
+        if (tNode) connected.add(tNode);
+      }
+      if (selectedId === edge.targetFile) {
+        connected.add(edge.sourceFile);
+        if (sNode) connected.add(sNode);
+        if (tNode) connected.add(tNode);
+      }
+    }
+
+    return connected;
+  }, [selectedId, rawEdges, fileToNodeId]);
+
+  // Handlers
+  const handleToggleOpen = useCallback(
+    (folder: string) => {
+      setOpenNodeIds((prev) => {
+        const next = new Set(prev);
+        const opening = !next.has(folder);
+        if (opening) {
+          next.add(folder);
+        } else {
+          next.delete(folder);
+        }
+
+        // Spec: "Refitting on open may only ever zoom out, never in."
+        if (opening) {
+          setTimeout(() => {
+            const currentZoom = getZoom();
+            fitView({
+              padding: 0.15,
+              maxZoom: currentZoom, // Strictly prevents zooming in
+              duration: 300,
+            });
+          }, 30);
+        }
+
+        return next;
+      });
+    },
+    [fitView, getZoom]
+  );
+
+  const handleSelectNode = useCallback(
+    (folder: string) => {
+      setSelectedId((prev) => {
+        const next = prev === folder ? null : folder;
+        if (onSelectDetail) {
+          onSelectDetail(next ? { type: "node", id: next } : null);
+        }
+        return next;
+      });
+    },
+    [onSelectDetail]
+  );
+
+  const handleSelectFile = useCallback(
+    (filePath: string) => {
+      setSelectedId((prev) => {
+        const next = prev === filePath ? null : filePath;
+        if (onSelectDetail) {
+          const file = fileByPath.get(filePath);
+          onSelectDetail(next ? { type: "file", id: next, file } : null);
+        }
+        return next;
+      });
+    },
+    [fileByPath, onSelectDetail]
+  );
+
+  const handleVisibleRangeChange = useCallback(
+    (folder: string, start: number, end: number) => {
+      setVisibleRanges((prev) => {
+        const current = prev.get(folder);
+        if (current && current.start === start && current.end === end) {
+          return prev;
+        }
+        const next = new Map(prev);
+        next.set(folder, { start, end });
+        return next;
+      });
+    },
+    []
+  );
+
+  // 5. Convert to React Flow Nodes
+  const rfNodes: Node<FolderNodeData>[] = useMemo(() => {
+    return positionedNodes.map((pn) => ({
+      id: pn.id,
+      type: "folder",
+      position: { x: pn.x, y: pn.y },
+      zIndex: pn.isOpen ? 20 : 5,
+      data: {
+        folder: pn.folder,
+        label: pn.label,
+        files: pn.files,
+        fanIn: pn.fanIn,
+        fanOut: pn.fanOut,
+        isOpen: pn.isOpen,
+        actualWidth: pn.actualWidth,
+        actualHeight: pn.actualHeight,
+        selectedId,
+        connectedIds,
+        visibleFileSet: visibleFilesByFolder.get(pn.folder),
+        onToggleOpen: handleToggleOpen,
+        onSelectNode: handleSelectNode,
+        onSelectFile: handleSelectFile,
+        onVisibleRangeChange: handleVisibleRangeChange,
+      },
+    }));
+  }, [
+    positionedNodes,
+    selectedId,
+    connectedIds,
+    visibleFilesByFolder,
+    handleToggleOpen,
+    handleSelectNode,
+    handleSelectFile,
+    handleVisibleRangeChange,
+  ]);
+
+  // 6. Convert to React Flow Edges with directional coloring
+  const rfEdges: Edge[] = useMemo(() => {
+    return graphEdges.map((ge) => {
+      const isOut =
+        selectedId !== null &&
+        (selectedId === ge.sourceNodeId || selectedId === ge.sourceFile);
+      const isIn =
+        selectedId !== null &&
+        (selectedId === ge.targetNodeId || selectedId === ge.targetFile);
+
+      let stroke =
+        theme === "dark"
+          ? "rgba(161, 161, 170, 0.65)" // Crisp zinc-400 in dark mode
+          : "rgba(100, 116, 139, 0.65)"; // Slate-500 in light mode
+      let strokeWidth = 1.25;
+      let opacity = 0.9;
+      let zIndex = 0;
+
+      if (selectedId !== null) {
+        if (isOut) {
+          // Spec: Outgoing is amber
+          stroke = "#f59e0b";
+          strokeWidth = 2;
+          opacity = 1;
+          zIndex = 2;
+        } else if (isIn) {
+          // Spec: Incoming is green
+          stroke = "#10b981";
+          strokeWidth = 2;
+          opacity = 1;
+          zIndex = 2;
+        } else {
+          // Unconnected edges dimmed when selection is active
+          stroke =
+            theme === "dark"
+              ? "rgba(161, 161, 170, 0.2)"
+              : "rgba(100, 116, 139, 0.2)";
+          strokeWidth = 1;
+          opacity = 0.15;
+          zIndex = 0;
+        }
+      }
+
+      return {
+        id: ge.id,
+        source: ge.sourceNodeId,
+        target: ge.targetNodeId,
+        sourceHandle: ge.sourceHandle,
+        targetHandle: ge.targetHandle,
+        type: "bezier",
+        style: {
+          stroke,
+          strokeWidth,
+          opacity,
+        },
+        zIndex,
+      };
+    });
+  }, [graphEdges, selectedId, theme]);
+
+  // Initial fitView on mount
+  const initialFitRef = useRef(false);
+  useEffect(() => {
+    if (!initialFitRef.current && positionedNodes.length > 0) {
+      initialFitRef.current = true;
+      setTimeout(() => {
+        fitView({ padding: 0.1, maxZoom: 1 });
+      }, 50);
+    }
+  }, [positionedNodes, fitView]);
+
+  return (
+    <div
+      className="h-full w-full relative"
+      onClick={() => {
+        setSelectedId(null);
+        if (onSelectDetail) onSelectDetail(null);
+      }}
+    >
+      <ReactFlow
+        nodes={rfNodes}
+        edges={rfEdges}
+        nodeTypes={nodeTypes}
+        colorMode={theme}
+        elevateEdgesOnSelect={false}
+        fitView
+        fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
+        minZoom={0.1}
+        maxZoom={1.5}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background gap={16} size={1} color="var(--border)" />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+    </div>
+  );
+}
+
+export function GraphCanvas(props: GraphCanvasInnerProps) {
+  return (
+    <ReactFlowProvider>
+      <GraphCanvasInner {...props} />
+    </ReactFlowProvider>
+  );
+}
