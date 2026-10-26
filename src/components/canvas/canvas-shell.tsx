@@ -10,19 +10,21 @@
 "use client";
 
 import React, { useState, useMemo, useCallback } from "react";
+import Link from "next/link";
 import type { ParseResult, ParsedFile } from "../../../parser/types";
 import { getFileCategories } from "@/lib/categories";
 import { computeFoldedNodes } from "@/lib/graph/folding";
 import { LeftRail } from "./left-rail";
 import { RightPane } from "./right-pane";
 import { GraphCanvas } from "./graph-canvas";
+import { CoverageBanner } from "./coverage-banner";
 
 interface CanvasShellProps {
   data: ParseResult;
   repoName?: string;
 }
 
-export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
+export function CanvasShell({ data, repoName = "repository" }: CanvasShellProps) {
   const categories = getFileCategories(data.files);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -81,15 +83,15 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
       {/* Top canvas bar */}
       <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-zinc-50 dark:bg-zinc-900 px-3">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-xs tracking-tight text-foreground">
+          <Link
+            href="/"
+            className="font-semibold text-xs tracking-tight text-foreground hover:text-sky-500 transition-colors"
+          >
             Clew
-          </span>
+          </Link>
           <span className="text-border">/</span>
           <span className="font-mono text-xs text-foreground font-medium">
             {repoName}
-          </span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
-            preview
           </span>
         </div>
 
@@ -107,6 +109,9 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
           </span>
         </div>
       </header>
+
+      {/* Coverage banner when graph is partial */}
+      <CoverageBanner coverage={data.coverage} />
 
       {/* Three-column layout */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
