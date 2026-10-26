@@ -30,6 +30,7 @@ import { transitiveWalk } from "@/lib/graph/traversal";
 import {
   computeInsights,
   INSIGHT_SENTENCES,
+  MAX_CYCLES,
   type InsightsResult,
 } from "@/lib/graph/insights";
 
@@ -120,8 +121,8 @@ export function RightPane({
 
   // Insights calculation (pure fact extraction over edge and file lists)
   const insights: InsightsResult = useMemo(() => {
-    return computeInsights(edges, files);
-  }, [edges, files]);
+    return computeInsights(edges, files, detectedFramework);
+  }, [edges, files, detectedFramework]);
 
   // Dependencies (outgoing: files imported by selectedFile)
   const dependencies = useMemo(() => {
@@ -261,12 +262,6 @@ export function RightPane({
   };
 
   const renderInsightsPanel = () => {
-    const totalObservations =
-      insights.unimportedFiles.length +
-      insights.unusualFanInFiles.length +
-      insights.cycles.length +
-      insights.oversizedFiles.length;
-
     return (
       <div className="rounded border border-border bg-card overflow-hidden mt-2">
         <button
@@ -285,7 +280,7 @@ export function RightPane({
             </span>
           </div>
           <span className="font-mono text-[10px] text-muted-foreground">
-            {totalObservations} findings
+            Observations
           </span>
         </button>
 
@@ -300,12 +295,12 @@ export function RightPane({
                     openInsightKind === "unimported" ? null : "unimported"
                   )
                 }
-                className="flex w-full items-center justify-between text-left cursor-pointer group"
+                className="flex w-full items-start justify-between gap-2 py-0.5 text-left cursor-pointer group"
               >
-                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors leading-snug">
                   {INSIGHT_SENTENCES.unimported}
                 </span>
-                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0 leading-tight">
                   {insights.unimportedFiles.length}
                 </span>
               </button>
@@ -326,7 +321,7 @@ export function RightPane({
             </div>
 
             {/* 2. Files an unusual number of things import */}
-            <div className="space-y-1 border-t border-border/40 pt-2">
+            <div className="space-y-1 border-t border-border/40 pt-2.5">
               <button
                 type="button"
                 onClick={() =>
@@ -334,12 +329,12 @@ export function RightPane({
                     openInsightKind === "unusualFanIn" ? null : "unusualFanIn"
                   )
                 }
-                className="flex w-full items-center justify-between text-left cursor-pointer group"
+                className="flex w-full items-start justify-between gap-2 py-0.5 text-left cursor-pointer group"
               >
-                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors leading-snug">
                   {INSIGHT_SENTENCES.unusualFanIn}
                 </span>
-                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0 leading-tight">
                   {insights.unusualFanInFiles.length}
                 </span>
               </button>
@@ -366,7 +361,7 @@ export function RightPane({
             </div>
 
             {/* 3. Import cycles */}
-            <div className="space-y-1 border-t border-border/40 pt-2">
+            <div className="space-y-1 border-t border-border/40 pt-2.5">
               <button
                 type="button"
                 onClick={() =>
@@ -374,13 +369,15 @@ export function RightPane({
                     openInsightKind === "cycles" ? null : "cycles"
                   )
                 }
-                className="flex w-full items-center justify-between text-left cursor-pointer group"
+                className="flex w-full items-start justify-between gap-2 py-0.5 text-left cursor-pointer group"
               >
-                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors leading-snug">
                   {INSIGHT_SENTENCES.cycles}
                 </span>
-                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                  {insights.cycles.length}
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0 leading-tight">
+                  {insights.cycles.length >= MAX_CYCLES
+                    ? `${MAX_CYCLES}+`
+                    : insights.cycles.length}
                 </span>
               </button>
 
@@ -388,7 +385,7 @@ export function RightPane({
                 <div className="space-y-1.5 max-h-48 overflow-y-auto pt-1">
                   {insights.cycles.length === 0 ? (
                     <p className="text-[11px] font-mono text-muted-foreground italic py-0.5">
-                      No cycles detected
+                      No cycles detected (up to 8 files)
                     </p>
                   ) : (
                     insights.cycles.map((cycle, cIdx) => (
@@ -428,7 +425,7 @@ export function RightPane({
             </div>
 
             {/* 4. Files that are simply too long */}
-            <div className="space-y-1 border-t border-border/40 pt-2">
+            <div className="space-y-1 border-t border-border/40 pt-2.5">
               <button
                 type="button"
                 onClick={() =>
@@ -436,12 +433,12 @@ export function RightPane({
                     openInsightKind === "oversized" ? null : "oversized"
                   )
                 }
-                className="flex w-full items-center justify-between text-left cursor-pointer group"
+                className="flex w-full items-start justify-between gap-2 py-0.5 text-left cursor-pointer group"
               >
-                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors leading-snug">
                   {INSIGHT_SENTENCES.oversized}
                 </span>
-                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0 leading-tight">
                   {insights.oversizedFiles.length}
                 </span>
               </button>
@@ -528,7 +525,7 @@ export function RightPane({
       </div>
 
       {/* Pane Content */}
-      <div className="flex flex-1 flex-col overflow-y-auto p-3 text-foreground">
+      <div className="flex flex-1 flex-col overflow-y-auto p-3 pb-8 text-foreground">
         {/* TAB: EXPLANATION */}
         {activeTab === "explanation" && (
           <div className="flex flex-1 flex-col space-y-3">
@@ -925,6 +922,9 @@ export function RightPane({
                   <span className="font-semibold text-foreground">{unidentifiedCount}</span>
                 </div>
 
+                {/* Insights panel (rendered exclusively in repository resting state) */}
+                {renderInsightsPanel()}
+
                 {/* Ranked List 1: Most Depended On */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between border-b border-border pb-1">
@@ -976,9 +976,6 @@ export function RightPane({
                 </div>
               </div>
             )}
-
-            {/* Insights panel (starts collapsed, fact-based observations) */}
-            {renderInsightsPanel()}
           </>
         )}
       </div>
