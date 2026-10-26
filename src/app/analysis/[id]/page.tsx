@@ -50,7 +50,13 @@ export default async function AnalysisPage({ params }: PageProps) {
     const { parseResult } = await loadStoredAnalysis(supabase, id, analysis);
     return (
       <div className="h-screen w-screen overflow-hidden">
-        <CanvasShell data={parseResult} repoName={repoName} />
+        <CanvasShell
+          data={parseResult}
+          repoName={repoName}
+          commitSha={analysis.commit_sha}
+          projectId={analysis.project_id}
+          repoUrl={analysis.projects?.repo_url}
+        />
       </div>
     );
   }

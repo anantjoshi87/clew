@@ -7,6 +7,7 @@ import { useSession } from "@clerk/nextjs";
 import { Check, AlertCircle, ArrowLeft } from "lucide-react";
 import { Analysis, AnalysisStatus, PipelineStage } from "@/lib/types";
 import { useSupabaseClient } from "@/lib/supabase/client";
+import { DeleteRepoButton } from "@/components/dashboard/delete-repo-button";
 
 interface AnalysisProgressViewProps {
   initialAnalysis: Analysis;
@@ -183,6 +184,11 @@ export function AnalysisProgressView({
           <span className="font-mono text-xs font-semibold text-foreground">
             {repoName}
           </span>
+          {initialAnalysis.commit_sha && (
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground">
+              [{initialAnalysis.commit_sha.slice(0, 7)}]
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
@@ -283,7 +289,7 @@ export function AnalysisProgressView({
               <p className="text-xs text-foreground/90">
                 {errorMessage || stageMessage}
               </p>
-              <div className="pt-2">
+              <div className="pt-2 flex items-center justify-between">
                 <Link
                   href="/"
                   className="inline-flex items-center gap-1.5 text-xs text-sky-600 hover:text-sky-500 dark:text-sky-400 underline underline-offset-2"
@@ -291,6 +297,11 @@ export function AnalysisProgressView({
                   <ArrowLeft className="h-3 w-3" />
                   <span>Return to dashboard</span>
                 </Link>
+                <DeleteRepoButton
+                  projectId={initialAnalysis.project_id}
+                  projectName={repoName}
+                  onDeleted={() => router.push("/")}
+                />
               </div>
             </div>
           )}

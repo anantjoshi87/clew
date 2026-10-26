@@ -22,9 +22,18 @@ import { CoverageBanner } from "./coverage-banner";
 interface CanvasShellProps {
   data: ParseResult;
   repoName?: string;
+  commitSha?: string | null;
+  projectId?: string;
+  repoUrl?: string | null;
 }
 
-export function CanvasShell({ data, repoName = "repository" }: CanvasShellProps) {
+export function CanvasShell({
+  data,
+  repoName = "repository",
+  commitSha,
+  projectId,
+  repoUrl,
+}: CanvasShellProps) {
   const categories = getFileCategories(data.files);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -93,6 +102,17 @@ export function CanvasShell({ data, repoName = "repository" }: CanvasShellProps)
           <span className="font-mono text-xs text-foreground font-medium">
             {repoName}
           </span>
+          {commitSha && (
+            <a
+              href={repoUrl ? `${repoUrl}/commit/${commitSha}` : undefined}
+              target={repoUrl ? "_blank" : undefined}
+              rel={repoUrl ? "noopener noreferrer" : undefined}
+              className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground hover:bg-muted/80 transition-colors"
+              title={`Cloned commit: ${commitSha}`}
+            >
+              [{commitSha.slice(0, 7)}]
+            </a>
+          )}
         </div>
 
         <div className="flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
@@ -142,6 +162,9 @@ export function CanvasShell({ data, repoName = "repository" }: CanvasShellProps)
         {/* Right Detail Pane */}
         <RightPane
           repoName={repoName}
+          commitSha={commitSha}
+          projectId={projectId}
+          repoUrl={repoUrl}
           files={data.files}
           edges={data.edges}
           coverage={data.coverage}

@@ -6,6 +6,7 @@ import { useSession } from "@clerk/nextjs";
 import { Analysis } from "@/lib/types";
 import { AnalysisStatusBadge } from "./analysis-status-badge";
 import { useSupabaseClient } from "@/lib/supabase/client";
+import { DeleteRepoButton } from "./delete-repo-button";
 
 interface AnalysisListProps {
   analyses: Analysis[];
@@ -15,6 +16,7 @@ const STALE_THRESHOLD_MS = 3 * 60 * 1000; // 3 minutes
 
 export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
   const [liveUpdates, setLiveUpdates] = useState<Record<string, Partial<Analysis>>>({});
+  const [deletedProjectIds, setDeletedProjectIds] = useState<Set<string>>(() => new Set());
   const [currentTime, setCurrentTime] = useState<number>(() => Date.now());
   const supabase = useSupabaseClient();
 
@@ -30,12 +32,14 @@ export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
 
   // Merge server data with live Realtime updates
   const analyses = useMemo(() => {
-    return initialAnalyses.map((item) => {
-      const update = liveUpdates[item.id];
-      if (!update) return item;
-      return { ...item, ...update };
-    });
-  }, [initialAnalyses, liveUpdates]);
+    return initialAnalyses
+      .filter((item) => !deletedProjectIds.has(item.project_id))
+      .map((item) => {
+        const update = liveUpdates[item.id];
+        if (!update) return item;
+        return { ...item, ...update };
+      });
+  }, [initialAnalyses, liveUpdates, deletedProjectIds]);
 
   // Subscribe to realtime progress broadcasts for any in-flight analyses
   useEffect(() => {
@@ -126,13 +130,16 @@ export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
           );
 
           return (
-            <li key={analysis.id}>
+            <li
+              key={analysis.id}
+              className="group relative flex items-center justify-between transition-colors hover:bg-muted/20"
+            >
               <Link
                 href={`/analysis/${analysis.id}`}
-                className="flex flex-col gap-2 p-4 transition-colors hover:bg-muted/20 sm:flex-row sm:items-center sm:justify-between block"
+                className="flex min-w-0 flex-1 flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-semibold text-foreground">
                       {project?.name ?? "Unknown repository"}
                     </span>
@@ -143,8 +150,8 @@ export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
                       </span>
                     )}
                     {analysis.commit_sha && (
-                      <span className="font-mono text-xs text-muted-foreground">
-                        @{analysis.commit_sha.slice(0, 7)}
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground">
+                        [{analysis.commit_sha.slice(0, 7)}]
                       </span>
                     )}
                   </div>
@@ -196,6 +203,16 @@ export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
                   </span>
                 </div>
               </Link>
+
+              <div className="pr-4 shrink-0">
+                <DeleteRepoButton
+                  projectId={analysis.project_id}
+                  projectName={project?.name ?? "repository"}
+                  onDeleted={(pid) =>
+                    setDeletedProjectIds((prev) => new Set(prev).add(pid))
+                  }
+                />
+              </div>
             </li>
           );
         })}

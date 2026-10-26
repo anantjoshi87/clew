@@ -8,11 +8,34 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { startOrGetAnalysis } from "@/server/pipeline/run";
 
 export interface SubmitRepoState {
   error?: string | null;
+}
+
+export async function deleteProjectAction(
+  projectId: string
+): Promise<{ success: boolean; error?: string }> {
+  const { userId, orgId } = await auth();
+  if (!userId || !orgId) {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("projects")
+    .delete()
+    .eq("id", projectId);
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  revalidatePath("/");
+  return { success: true };
 }
 
 export async function submitRepositoryAction(
