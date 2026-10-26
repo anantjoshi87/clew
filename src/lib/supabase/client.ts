@@ -10,16 +10,19 @@
 
 import { useSession } from "@clerk/nextjs";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { useMemo } from "react";
+import { useMemo, useEffect } from "react";
 
 export function useSupabaseClient() {
-  const { session } = useSession();
+  const { session, isLoaded } = useSession();
 
-  return useMemo(() => {
+  const client = useMemo(() => {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
 
     return createSupabaseClient(supabaseUrl, supabaseKey, {
+      accessToken: async () => {
+        return (await session?.getToken({ template: "supabase" })) ?? null;
+      },
       global: {
         fetch: async (url, options = {}) => {
           const token = await session?.getToken({ template: "supabase" });
@@ -32,4 +35,17 @@ export function useSupabaseClient() {
       },
     });
   }, [session]);
+
+  // Keep Realtime socket authorization in sync with Clerk session
+  useEffect(() => {
+    if (isLoaded && session) {
+      session.getToken({ template: "supabase" }).then((token) => {
+        if (token) {
+          client.realtime.setAuth(token).catch(() => {});
+        }
+      });
+    }
+  }, [client, isLoaded, session]);
+
+  return client;
 }

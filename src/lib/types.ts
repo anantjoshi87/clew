@@ -21,12 +21,22 @@ export interface AnalysisStats {
   [key: string]: unknown;
 }
 
+export type PipelineStage =
+  | "fetch"
+  | "select"
+  | "parse"
+  | "store"
+  | "completed"
+  | "failed";
+
 export interface Analysis {
   id: string;
   project_id: string;
   organization_id: string;
   commit_sha: string | null;
   status: AnalysisStatus;
+  stage?: PipelineStage | string | null;
+  stage_message?: string | null;
   summary: string | null;
   stats: AnalysisStats;
   created_at: string;

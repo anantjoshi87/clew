@@ -13,17 +13,35 @@
 import { auth } from "@clerk/nextjs/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-export async function createClient() {
-  const { getToken } = await auth();
-
+export async function createClient(
+  tokenOverride?: string | (() => Promise<string | null>) | null
+) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
 
-  const token = await getToken({ template: "supabase" });
+  let getAccessToken: () => Promise<string | null>;
+  if (typeof tokenOverride === "function") {
+    getAccessToken = tokenOverride;
+  } else if (typeof tokenOverride === "string") {
+    getAccessToken = async () => tokenOverride;
+  } else if (tokenOverride === null) {
+    getAccessToken = async () => null;
+  } else {
+    const { getToken } = await auth();
+    getAccessToken = async () => (await getToken({ template: "supabase" })) ?? null;
+  }
 
   return createSupabaseClient(supabaseUrl, supabaseKey, {
+    accessToken: getAccessToken,
     global: {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      fetch: async (url, options = {}) => {
+        const token = await getAccessToken();
+        const headers = new Headers(options.headers);
+        if (token) {
+          headers.set("Authorization", `Bearer ${token}`);
+        }
+        return fetch(url, { ...options, headers });
+      },
     },
   });
 }

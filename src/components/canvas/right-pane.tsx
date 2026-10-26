@@ -15,8 +15,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ParsedFile, ParsedEdge, CoverageSummary } from "../../../parser/types";
 import type { FoldedNode } from "@/lib/graph/types";
+import { DeleteRepoButton } from "@/components/dashboard/delete-repo-button";
 import { categorizeFile, CATEGORY_META, getFileCategories } from "@/lib/categories";
 import { detectFramework, countRoutes } from "@/lib/framework";
 import {
@@ -36,6 +38,9 @@ import {
 
 export interface RightPaneProps {
   repoName?: string;
+  commitSha?: string | null;
+  projectId?: string;
+  repoUrl?: string | null;
   files: ParsedFile[];
   edges: ParsedEdge[];
   coverage?: CoverageSummary;
@@ -50,6 +55,9 @@ export interface RightPaneProps {
 
 export function RightPane({
   repoName = "hono",
+  commitSha,
+  projectId,
+  repoUrl,
   files,
   edges,
   coverage,
@@ -61,6 +69,7 @@ export function RightPane({
   onHoverId,
   onDeselect,
 }: RightPaneProps) {
+  const router = useRouter();
   // Tab state survives changing selection
   const [activeTab, setActiveTab] = useState<"structure" | "explanation">("structure");
 
@@ -893,9 +902,22 @@ export function RightPane({
                       {detectedFramework}
                     </span>
                   </div>
-                  <h3 className="font-mono text-sm font-semibold text-foreground">
-                    {repoName}
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-mono text-sm font-semibold text-foreground truncate">
+                      {repoName}
+                    </h3>
+                    {commitSha && (
+                      <a
+                        href={repoUrl ? `${repoUrl}/commit/${commitSha}` : undefined}
+                        target={repoUrl ? "_blank" : undefined}
+                        rel={repoUrl ? "noopener noreferrer" : undefined}
+                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground hover:bg-muted/80 transition-colors shrink-0"
+                        title={`Cloned commit: ${commitSha}`}
+                      >
+                        [{commitSha.slice(0, 7)}]
+                      </a>
+                    )}
+                  </div>
                 </div>
 
                 {/* Repository Counts Grid */}
@@ -974,6 +996,20 @@ export function RightPane({
                     )}
                   </div>
                 </div>
+
+                {/* Delete repository action */}
+                {projectId && (
+                  <div className="pt-3 border-t border-border flex items-center justify-between">
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      Delete repository
+                    </span>
+                    <DeleteRepoButton
+                      projectId={projectId}
+                      projectName={repoName}
+                      onDeleted={() => router.push("/")}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </>

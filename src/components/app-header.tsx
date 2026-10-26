@@ -10,13 +10,14 @@
 import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import { ThemeToggle } from "./theme-toggle";
+import Link from "next/link";
 
 export function AppHeader() {
   return (
     <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-3">
       <div className="flex items-center gap-2">
         <span className="text-sm font-semibold tracking-tight text-foreground">
-          Clew
+          <Link href="/">Clew</Link>
         </span>
         <span className="text-border">|</span>
         <OrganizationSwitcher
