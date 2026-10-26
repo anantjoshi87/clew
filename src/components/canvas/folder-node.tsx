@@ -137,12 +137,11 @@ export const FolderNode = memo(function FolderNode({
     hoveredId === folder || files.some((f) => f.path === hoveredId);
   const isOwnerOfSelectedFile =
     selectedId !== null && files.some((f) => f.path === selectedId);
+  const isFolderActive =
+    isSelected || isOwnerOfSelectedFile || connectedIds.has(folder) || isNodeHovered;
   const isDimmed =
-    (selectedId !== null &&
-      !isSelected &&
-      !isOwnerOfSelectedFile &&
-      !connectedIds.has(folder)) ||
-    (selectedCategory !== null && matchedCategoryCount === 0);
+    !isFolderActive &&
+    (selectedId !== null || (selectedCategory !== null && matchedCategoryCount === 0));
 
   if (!isOpen) {
     // Folded module node
@@ -153,7 +152,7 @@ export const FolderNode = memo(function FolderNode({
             : isNodeHovered
               ? "border-sky-500 ring-2 ring-sky-500/40"
               : "border-border hover:border-foreground/50"
-          } ${isDimmed && !isNodeHovered ? "opacity-25" : "opacity-100"}`}
+          } ${isDimmed ? "opacity-25" : "opacity-100"}`}
         style={{ width: actualWidth, height: actualHeight }}
         onClick={(e) => {
           e.stopPropagation();
@@ -235,7 +234,7 @@ export const FolderNode = memo(function FolderNode({
           : hoveredId === folder
             ? "border-sky-500 ring-2 ring-sky-500/40"
             : "border-border"
-        } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
+        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
       style={{ width: actualWidth, height: actualHeight }}
     >
       {/* Panel Header */}
@@ -293,9 +292,10 @@ export const FolderNode = memo(function FolderNode({
             selectedId !== null && connectedIds.has(file.path);
           const isCategoryMatch =
             !selectedCategory || categorizeFile(file) === selectedCategory;
+          const isFileActive = isFileSelected || isConnected || isFileHovered;
           const isFileDimmed =
-            (selectedId !== null && !isFileSelected && !isConnected && !isFileHovered) ||
-            (selectedCategory !== null && !isCategoryMatch);
+            !isFileActive &&
+            (selectedId !== null || (selectedCategory !== null && !isCategoryMatch));
 
           const category = categorizeFile(file);
           const meta = CATEGORY_META[category] ?? CATEGORY_META.other;
