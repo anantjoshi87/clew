@@ -40,10 +40,10 @@ export function computeLayout(
     let actualHeight = node.height;
 
     if (isOpen) {
-      // Panel dimensions: header (36px) + visible rows (capped at 12 rows ~ 288px) + padding
-      const displayRows = Math.min(node.files.length, 12);
+      // Panel dimensions: header (36px) + visible rows (capped at 10 rows ~ 240px)
+      const displayRows = Math.min(node.files.length, 10);
       actualWidth = Math.max(280, node.width + 50);
-      actualHeight = 36 + displayRows * 24 + 12;
+      actualHeight = 36 + displayRows * 24;
     }
 
     g.setNode(node.id, {

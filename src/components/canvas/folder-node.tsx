@@ -216,7 +216,7 @@ export const FolderNode = memo(function FolderNode({
             ? "border-sky-500 ring-2 ring-sky-500/40"
             : "border-border"
         } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
-      style={{ width: actualWidth, minHeight: actualHeight }}
+      style={{ width: actualWidth, height: actualHeight }}
     >
       {/* Panel Header */}
       <div
@@ -252,7 +252,7 @@ export const FolderNode = memo(function FolderNode({
       {/* File Rows with scrolling */}
       <div
         ref={scrollContainerRef}
-        className="nowheel nopan nodrag flex flex-col py-0.5 overflow-y-auto overflow-x-hidden max-h-[240px] divide-y divide-border/20"
+        className="nowheel nopan nodrag flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden divide-y divide-border/20 cursor-default"
         onScroll={handleScroll}
       >
         {files.map((file, idx) => {
