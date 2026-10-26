@@ -17,10 +17,14 @@ import { Analysis } from "@/lib/types";
 export const instant = false;
 
 export default async function Home() {
-  await auth.protect();
-  const { orgId, orgSlug } = await auth();
+  const { orgId, orgSlug, getToken, userId } = await auth();
 
-  const supabase = await createClient();
+  if (!userId) {
+    await auth.protect();
+  }
+
+  const token = await getToken({ template: "supabase" });
+  const supabase = await createClient(token);
 
   // No where / organization_id filter here: the RLS policy decides what rows may be read.
   const { data, error } = await supabase

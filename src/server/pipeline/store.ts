@@ -296,16 +296,44 @@ export async function storeAnalysisResult({
  */
 export async function loadStoredAnalysis(
   supabase: SupabaseClient,
-  analysisId: string
+  analysisId: string,
+  preloadedAnalysis?: {
+    summary?: unknown;
+    stats?: Record<string, unknown>;
+    created_at?: string;
+    projects?: { name?: string; repo_url?: string } | null;
+  }
 ): Promise<{ parseResult: ParseResult; repoName: string }> {
-  // 1. Fetch analysis and project
-  const { data: analysis, error: aErr } = await supabase
-    .from("analyses")
+  // 1. Fetch analysis if not preloaded, along with files and edges concurrently
+  const analysisPromise = preloadedAnalysis
+    ? Promise.resolve({ data: preloadedAnalysis, error: null })
+    : supabase
+        .from("analyses")
+        .select(
+          "id, status, commit_sha, summary, stats, created_at, projects(id, name, repo_url)"
+        )
+        .eq("id", analysisId)
+        .single();
+
+  const filesPromise = supabase
+    .from("files")
+    .select("id, path, name, extension, lines, fan_in, fan_out")
+    .eq("analysis_id", analysisId)
+    .limit(10000);
+
+  const edgesPromise = supabase
+    .from("edges")
     .select(
-      "id, status, commit_sha, summary, stats, created_at, projects(id, name, repo_url)"
+      "id, source_file_id, target_file_id, import_path, kind, is_resolved, unresolved_reason"
     )
-    .eq("id", analysisId)
-    .single();
+    .eq("analysis_id", analysisId)
+    .limit(25000);
+
+  const [
+    { data: analysis, error: aErr },
+    { data: dbFiles, error: fErr },
+    { data: dbEdges, error: eErr },
+  ] = await Promise.all([analysisPromise, filesPromise, edgesPromise]);
 
   if (aErr || !analysis) {
     throw new Error(
@@ -313,21 +341,15 @@ export async function loadStoredAnalysis(
     );
   }
 
-  const project = analysis.projects as unknown as {
-    name?: string;
-    repo_url?: string;
-  } | null;
+  const project = (analysis as unknown as { projects?: { name?: string; repo_url?: string } | null }).projects;
   const repoName = project?.name || "repository";
-
-  // 2. Fetch files (up to 10,000)
-  const { data: dbFiles, error: fErr } = await supabase
-    .from("files")
-    .select("id, path, name, extension, lines, fan_in, fan_out")
-    .eq("analysis_id", analysisId)
-    .limit(10000);
 
   if (fErr || !dbFiles) {
     throw new Error(`Failed to load analysis files: ${fErr?.message}`);
+  }
+
+  if (eErr || !dbEdges) {
+    throw new Error(`Failed to load analysis edges: ${eErr?.message}`);
   }
 
   const fileMapById = new Map<string, ParsedFile>();
@@ -351,19 +373,6 @@ export async function loadStoredAnalysis(
     fileMapById.set(row.id, file);
     return file;
   });
-
-  // 3. Fetch edges (up to 25,000)
-  const { data: dbEdges, error: eErr } = await supabase
-    .from("edges")
-    .select(
-      "id, source_file_id, target_file_id, import_path, kind, is_resolved, unresolved_reason"
-    )
-    .eq("analysis_id", analysisId)
-    .limit(25000);
-
-  if (eErr || !dbEdges) {
-    throw new Error(`Failed to load analysis edges: ${eErr?.message}`);
-  }
 
   const parsedEdges: ParsedEdge[] = dbEdges.map((row) => {
     const sourceFile = fileMapById.get(row.source_file_id)?.path || "";

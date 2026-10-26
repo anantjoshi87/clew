@@ -13,13 +13,14 @@
 import { auth } from "@clerk/nextjs/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-export async function createClient() {
-  const { getToken } = await auth();
-
+export async function createClient(tokenOverride?: string | null) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
 
-  const token = await getToken({ template: "supabase" });
+  const token =
+    tokenOverride !== undefined
+      ? tokenOverride
+      : await (await auth()).getToken({ template: "supabase" });
 
   return createSupabaseClient(supabaseUrl, supabaseKey, {
     global: {

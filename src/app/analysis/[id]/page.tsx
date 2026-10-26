@@ -20,10 +20,14 @@ export async function generateMetadata({ params }: PageProps) {
 }
 
 export default async function AnalysisPage({ params }: PageProps) {
-  await auth.protect();
+  const { userId, getToken } = await auth();
+  if (!userId) {
+    await auth.protect();
+  }
   const { id } = await params;
 
-  const supabase = await createClient();
+  const token = await getToken({ template: "supabase" });
+  const supabase = await createClient(token);
 
   // Query analysis. RLS strictly enforces organization policy.
   const { data: analysisData, error } = await supabase
@@ -43,7 +47,7 @@ export default async function AnalysisPage({ params }: PageProps) {
 
   // If completed, read real stored files, edges, and insights and render explorer
   if (analysis.status === "completed") {
-    const { parseResult } = await loadStoredAnalysis(supabase, id);
+    const { parseResult } = await loadStoredAnalysis(supabase, id, analysis);
     return (
       <div className="h-screen w-screen overflow-hidden">
         <CanvasShell data={parseResult} repoName={repoName} />
