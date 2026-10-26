@@ -1,7 +1,7 @@
 /**
  * Workspace analyses dashboard.
  *
- * Protected by middleware — only signed-in users with an active organization reach this.
+ * Requires a signed-in user before reading organization-scoped analyses.
  * Queries analyses without any application-level organization filter:
  * authorization is strictly enforced by Postgres RLS reading the token claim.
  */
@@ -16,6 +16,7 @@ import { Analysis } from "@/lib/types";
 export const instant = false;
 
 export default async function Home() {
+  await auth.protect();
   const { orgId, orgSlug } = await auth();
 
   const supabase = await createClient();

@@ -28,10 +28,12 @@ export interface FolderNodeData extends Record<string, unknown> {
   actualHeight: number;
   selectedId: string | null; // Selected node folder or file path
   connectedIds: Set<string>; // Ids kept at full strength
+  hoveredId: string | null; // Hovered node folder or file path
   visibleFileSet?: Set<string>;
   onToggleOpen: (folder: string) => void;
   onSelectNode: (folder: string) => void;
   onSelectFile: (filePath: string) => void;
+  onHover?: (id: string | null) => void;
   onVisibleRangeChange?: (folder: string, start: number, end: number) => void;
 }
 
@@ -59,10 +61,12 @@ export const FolderNode = memo(function FolderNode({
     actualHeight,
     selectedId,
     connectedIds,
+    hoveredId,
     visibleFileSet,
     onToggleOpen,
     onSelectNode,
     onSelectFile,
+    onHover,
     onVisibleRangeChange,
   } = data;
 
@@ -122,6 +126,8 @@ export const FolderNode = memo(function FolderNode({
   }, [isOpen, folder, scrollIndex, visibleFileSet, selectedId, updateNodeInternals]);
 
   const isSelected = selectedId === folder;
+  const isNodeHovered =
+    hoveredId === folder || files.some((f) => f.path === hoveredId);
   const isOwnerOfSelectedFile =
     selectedId !== null && files.some((f) => f.path === selectedId);
   const isDimmed =
@@ -134,10 +140,13 @@ export const FolderNode = memo(function FolderNode({
     // Folded module node
     return (
       <div
-        className={`group relative flex flex-col justify-between rounded border transition-opacity cursor-pointer select-none bg-card text-card-foreground shadow-xs ${isSelected
+        className={`group relative flex flex-col justify-between rounded border cursor-pointer select-none bg-card text-card-foreground shadow-xs ${
+          isSelected
             ? "border-blue-500 ring-2 ring-blue-500/30"
-            : "border-border hover:border-foreground/50"
-          } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+            : isNodeHovered
+              ? "border-sky-500 ring-2 ring-sky-500/40"
+              : "border-border hover:border-foreground/50"
+        } ${isDimmed && !isNodeHovered ? "opacity-25" : "opacity-100"}`}
         style={{ width: actualWidth, height: actualHeight }}
         onClick={(e) => {
           e.stopPropagation();
@@ -147,11 +156,13 @@ export const FolderNode = memo(function FolderNode({
           e.stopPropagation();
           onToggleOpen(folder);
         }}
+        onMouseEnter={() => onHover?.(folder)}
+        onMouseLeave={() => onHover?.(null)}
       >
         <Handle
           type="target"
           position={Position.Left}
-          className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
+          className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
         />
 
         {/* Header row */}
@@ -191,7 +202,7 @@ export const FolderNode = memo(function FolderNode({
         <Handle
           type="source"
           position={Position.Right}
-          className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
+          className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
         />
       </div>
     );
@@ -200,10 +211,13 @@ export const FolderNode = memo(function FolderNode({
   // Opened folder panel
   return (
     <div
-      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md transition-opacity select-none overflow-hidden ${isSelected
+      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md select-none overflow-hidden ${
+        isSelected
           ? "border-blue-500 ring-2 ring-blue-500/30"
-          : "border-border"
-        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+          : hoveredId === folder
+            ? "border-sky-500 ring-2 ring-sky-500/40"
+            : "border-border"
+      } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
       style={{ width: actualWidth, minHeight: actualHeight }}
     >
       {/* Panel Header */}
@@ -213,6 +227,8 @@ export const FolderNode = memo(function FolderNode({
           e.stopPropagation();
           onToggleOpen(folder);
         }}
+        onMouseEnter={() => onHover?.(folder)}
+        onMouseLeave={() => onHover?.(null)}
         title="Click header to close folder panel"
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -243,10 +259,11 @@ export const FolderNode = memo(function FolderNode({
       >
         {files.map((file, idx) => {
           const isFileSelected = selectedId === file.path;
+          const isFileHovered = hoveredId === file.path;
           const isConnected =
             selectedId !== null && connectedIds.has(file.path);
           const isFileDimmed =
-            selectedId !== null && !isFileSelected && !isConnected;
+            selectedId !== null && !isFileSelected && !isConnected && !isFileHovered;
 
           const category = categorizeFile(file);
           const meta = CATEGORY_META[category] ?? CATEGORY_META.other;
@@ -261,16 +278,21 @@ export const FolderNode = memo(function FolderNode({
           return (
             <div
               key={file.path}
-              className={`relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer transition-colors ${isFileSelected
+              className={`relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer ${
+                isFileSelected
                   ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium ring-1 ring-inset ring-blue-500/40"
-                  : isConnected
-                    ? "text-foreground font-medium"
-                    : "text-foreground"
-                } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
+                  : isFileHovered
+                    ? "bg-sky-500/20 text-sky-600 dark:text-sky-400 font-medium ring-1 ring-inset ring-sky-500/40"
+                    : isConnected
+                      ? "text-foreground font-medium"
+                      : "text-foreground"
+              } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectFile(file.path);
               }}
+              onMouseEnter={() => onHover?.(file.path)}
+              onMouseLeave={() => onHover?.(null)}
             >
               {/* Target handle for this specific file row (only when visible) */}
               {isHandleVisible && (
@@ -279,13 +301,13 @@ export const FolderNode = memo(function FolderNode({
                     type="target"
                     position={Position.Left}
                     id={`target-${file.path}`}
-                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
+                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
                   />
                   <Handle
                     type="source"
                     position={Position.Left}
                     id={`intra-source-${file.path}`}
-                    className="!w-1.5 !h-1.5 !bg-transparent !border-none"
+                    className="!w-1.5 !h-1.5 !bg-transparent !border-none !pointer-events-none"
                   />
                 </>
               )}
@@ -327,13 +349,13 @@ export const FolderNode = memo(function FolderNode({
                     type="source"
                     position={Position.Right}
                     id={`source-${file.path}`}
-                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none"
+                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
                   />
                   <Handle
                     type="target"
                     position={Position.Right}
                     id={`intra-target-${file.path}`}
-                    className="!w-1.5 !h-1.5 !bg-transparent !border-none"
+                    className="!w-1.5 !h-1.5 !bg-transparent !border-none !pointer-events-none"
                   />
                 </>
               )}

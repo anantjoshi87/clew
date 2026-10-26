@@ -9,9 +9,10 @@
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import type { ParseResult, ParsedFile } from "../../../parser/types";
 import { getFileCategories } from "@/lib/categories";
+import { computeFoldedNodes } from "@/lib/graph/folding";
 import { LeftRail } from "./left-rail";
 import { RightPane } from "./right-pane";
 import { GraphCanvas } from "./graph-canvas";
@@ -23,11 +24,56 @@ interface CanvasShellProps {
 
 export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
   const categories = getFileCategories(data.files);
-  const [selectedDetail, setSelectedDetail] = useState<{
-    type: "node" | "file";
-    id: string;
-    file?: ParsedFile;
-  } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const hoverTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+
+  const handleHoverId = useCallback((id: string | null) => {
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
+    if (id) {
+      setHoveredId(id);
+    } else {
+      // Small buffer to avoid flickering when crossing borders, gaps, or handles
+      hoverTimeoutRef.current = setTimeout(() => {
+        setHoveredId(null);
+      }, 40);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  // Stable folded nodes computation
+  const { nodes: foldedNodes } = useMemo(() => {
+    return computeFoldedNodes(data.files, data.edges);
+  }, [data.files, data.edges]);
+
+  const handleSelectFile = useCallback((filePath: string) => {
+    setSelectedId((prev) => (prev === filePath ? null : filePath));
+  }, []);
+
+  const handleSelectNode = useCallback((folder: string) => {
+    setSelectedId((prev) => (prev === folder ? null : folder));
+  }, []);
+
+  const handleDeselect = useCallback(() => {
+    setSelectedId(null);
+  }, []);
+
+  const handleSelectDetail = useCallback(
+    (detail: { type: "node" | "file"; id: string; file?: ParsedFile } | null) => {
+      setSelectedId(detail ? detail.id : null);
+    },
+    []
+  );
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-zinc-50 dark:bg-zinc-900 text-foreground">
@@ -74,12 +120,27 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
           <GraphCanvas
             files={data.files}
             rawEdges={data.edges}
-            onSelectDetail={setSelectedDetail}
+            selectedId={selectedId}
+            onSelectDetail={handleSelectDetail}
+            hoveredId={hoveredId}
+            onHoverId={handleHoverId}
           />
         </main>
 
         {/* Right Detail Pane */}
-        <RightPane selected={selectedDetail} />
+        <RightPane
+          repoName={repoName}
+          files={data.files}
+          edges={data.edges}
+          coverage={data.coverage}
+          foldedNodes={foldedNodes}
+          selectedId={selectedId}
+          hoveredId={hoveredId}
+          onSelectFile={handleSelectFile}
+          onSelectNode={handleSelectNode}
+          onHoverId={handleHoverId}
+          onDeselect={handleDeselect}
+        />
       </div>
     </div>
   );

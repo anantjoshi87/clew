@@ -56,6 +56,11 @@ function CustomEdge(props: EdgeProps) {
     markerEnd,
   } = props;
 
+  const edgeStyle = useMemo(
+    () => ({ ...style, pointerEvents: "none" as const }),
+    [style]
+  );
+
   // Handle intra-folder connections (both endpoints on same folder panel)
   if (source === target) {
     const isLeft =
@@ -71,7 +76,13 @@ function CustomEdge(props: EdgeProps) {
       const cX = isLeft ? sourceX - bow : sourceX + bow;
       const path = `M ${sourceX} ${sourceY} C ${cX} ${sourceY}, ${cX} ${targetY}, ${targetX} ${targetY}`;
       return (
-        <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
+        <BaseEdge
+          id={id}
+          path={path}
+          style={edgeStyle}
+          markerEnd={markerEnd}
+          interactionWidth={0}
+        />
       );
     }
   }
@@ -86,7 +97,13 @@ function CustomEdge(props: EdgeProps) {
   });
 
   return (
-    <BaseEdge id={id} path={edgePath} style={style} markerEnd={markerEnd} />
+    <BaseEdge
+      id={id}
+      path={edgePath}
+      style={edgeStyle}
+      markerEnd={markerEnd}
+      interactionWidth={0}
+    />
   );
 }
 
@@ -101,20 +118,27 @@ const edgeTypes = {
 interface GraphCanvasInnerProps {
   files: ParsedFile[];
   rawEdges: ParsedEdge[];
+  selectedId?: string | null;
   onSelectDetail?: (selected: { type: "node" | "file"; id: string; file?: ParsedFile } | null) => void;
+  hoveredId?: string | null;
+  onHoverId?: (id: string | null) => void;
 }
 
 function GraphCanvasInner({
   files,
   rawEdges,
+  selectedId: propSelectedId,
   onSelectDetail,
+  hoveredId = null,
+  onHoverId,
 }: GraphCanvasInnerProps) {
   const { fitView, getZoom } = useReactFlow();
   const [openNodeIds, setOpenNodeIds] = useState<Set<string>>(new Set());
   const [visibleRanges, setVisibleRanges] = useState<
     Map<string, { start: number; end: number }>
   >(new Map());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+  const selectedId = propSelectedId !== undefined ? propSelectedId : internalSelectedId;
   const { theme } = useTheme();
 
   // 1. Compute folded nodes (stable pure function)
@@ -126,6 +150,17 @@ function GraphCanvasInner({
   const existingNodeIds = useMemo(() => {
     return new Set(foldedNodes.map((n) => n.id));
   }, [foldedNodes]);
+
+  // Automatically keep owning folder panel open if a file is selected
+  const selectedFileOwner = selectedId ? fileToNodeId.get(selectedId) : null;
+  const effectiveOpenNodeIds = useMemo(() => {
+    if (selectedFileOwner && !openNodeIds.has(selectedFileOwner)) {
+      const next = new Set(openNodeIds);
+      next.add(selectedFileOwner);
+      return next;
+    }
+    return openNodeIds;
+  }, [openNodeIds, selectedFileOwner]);
 
   // Map file path to ParsedFile
   const fileByPath = useMemo(() => {
@@ -143,10 +178,10 @@ function GraphCanvasInner({
       rawEdges,
       fileToNodeId,
       existingNodeIds,
-      openNodeIds
+      effectiveOpenNodeIds
     );
-    return computeLayout(foldedNodes, initialEdges, openNodeIds);
-  }, [foldedNodes, rawEdges, fileToNodeId, existingNodeIds, openNodeIds]);
+    return computeLayout(foldedNodes, initialEdges, effectiveOpenNodeIds);
+  }, [foldedNodes, rawEdges, fileToNodeId, existingNodeIds, effectiveOpenNodeIds]);
 
   // Derive visible files for open panels (defaults to first 10 files if un-scrolled)
   const visibleFilesByFolder = useMemo(() => {
@@ -174,7 +209,7 @@ function GraphCanvasInner({
       rawEdges,
       fileToNodeId,
       existingNodeIds,
-      openNodeIds,
+      effectiveOpenNodeIds,
       visibleFilesByFolder,
       selectedId
     );
@@ -182,7 +217,7 @@ function GraphCanvasInner({
     rawEdges,
     fileToNodeId,
     existingNodeIds,
-    openNodeIds,
+    effectiveOpenNodeIds,
     visibleFilesByFolder,
     selectedId,
   ]);
@@ -270,29 +305,21 @@ function GraphCanvasInner({
 
   const handleSelectNode = useCallback(
     (folder: string) => {
-      setSelectedId((prev) => {
-        const next = prev === folder ? null : folder;
-        if (onSelectDetail) {
-          onSelectDetail(next ? { type: "node", id: next } : null);
-        }
-        return next;
-      });
+      const next = selectedId === folder ? null : folder;
+      setInternalSelectedId(next);
+      onSelectDetail?.(next ? { type: "node", id: next } : null);
     },
-    [onSelectDetail]
+    [onSelectDetail, selectedId]
   );
 
   const handleSelectFile = useCallback(
     (filePath: string) => {
-      setSelectedId((prev) => {
-        const next = prev === filePath ? null : filePath;
-        if (onSelectDetail) {
-          const file = fileByPath.get(filePath);
-          onSelectDetail(next ? { type: "file", id: next, file } : null);
-        }
-        return next;
-      });
+      const next = selectedId === filePath ? null : filePath;
+      setInternalSelectedId(next);
+      const file = fileByPath.get(filePath);
+      onSelectDetail?.(next ? { type: "file", id: next, file } : null);
     },
-    [fileByPath, onSelectDetail]
+    [fileByPath, onSelectDetail, selectedId]
   );
 
   const handleVisibleRangeChange = useCallback(
@@ -328,10 +355,12 @@ function GraphCanvasInner({
         actualHeight: pn.actualHeight,
         selectedId,
         connectedIds,
+        hoveredId,
         visibleFileSet: visibleFilesByFolder.get(pn.folder),
         onToggleOpen: handleToggleOpen,
         onSelectNode: handleSelectNode,
         onSelectFile: handleSelectFile,
+        onHover: onHoverId,
         onVisibleRangeChange: handleVisibleRangeChange,
       },
     }));
@@ -339,10 +368,12 @@ function GraphCanvasInner({
     positionedNodes,
     selectedId,
     connectedIds,
+    hoveredId,
     visibleFilesByFolder,
     handleToggleOpen,
     handleSelectNode,
     handleSelectFile,
+    onHoverId,
     handleVisibleRangeChange,
   ]);
 
@@ -355,6 +386,12 @@ function GraphCanvasInner({
       const isIn =
         selectedId !== null &&
         (selectedId === ge.targetNodeId || selectedId === ge.targetFile);
+      const isHovered =
+        hoveredId !== null &&
+        (hoveredId === ge.sourceNodeId ||
+          hoveredId === ge.targetNodeId ||
+          hoveredId === ge.sourceFile ||
+          hoveredId === ge.targetFile);
 
       let stroke =
         theme === "dark"
@@ -389,6 +426,14 @@ function GraphCanvasInner({
         }
       }
 
+      // Hover lighting elevates edge with sky blue
+      if (isHovered) {
+        stroke = theme === "dark" ? "#38bdf8" : "#0284c7";
+        strokeWidth = 2.25;
+        opacity = 1;
+        zIndex = 2; // Always stay below nodes (folded node is zIndex 5, panel is zIndex 20)
+      }
+
       return {
         id: ge.id,
         source: ge.sourceNodeId,
@@ -396,15 +441,18 @@ function GraphCanvasInner({
         sourceHandle: ge.sourceHandle,
         targetHandle: ge.targetHandle,
         type: "custom",
+        interactionWidth: 0,
+        focusable: false,
         style: {
           stroke,
           strokeWidth,
           opacity,
+          pointerEvents: "none",
         },
         zIndex,
       };
     });
-  }, [graphEdges, selectedId, theme]);
+  }, [graphEdges, selectedId, hoveredId, theme]);
 
   // Initial fitView on mount
   const initialFitRef = useRef(false);
@@ -421,7 +469,7 @@ function GraphCanvasInner({
     <div
       className="h-full w-full relative bg-white dark:bg-black"
       onClick={() => {
-        setSelectedId(null);
+        setInternalSelectedId(null);
         if (onSelectDetail) onSelectDetail(null);
       }}
     >
@@ -437,7 +485,6 @@ function GraphCanvasInner({
         fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
         minZoom={0.1}
         maxZoom={1.5}
-        proOptions={{ hideAttribution: true }}
       >
         <Background
           gap={16}
