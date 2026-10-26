@@ -276,31 +276,38 @@ function GraphCanvasInner({
   // Handlers
   const handleToggleOpen = useCallback(
     (folder: string) => {
-      setOpenNodeIds((prev) => {
-        const next = new Set(prev);
-        const opening = !next.has(folder);
-        if (opening) {
-          next.add(folder);
-        } else {
-          next.delete(folder);
+      const isCurrentlyOpen = effectiveOpenNodeIds.has(folder);
+
+      if (isCurrentlyOpen) {
+        // When closing the folder that owns the currently selected file, clear selection
+        if (selectedFileOwner === folder) {
+          setInternalSelectedId(null);
+          onSelectDetail?.(null);
         }
+        setOpenNodeIds((prev) => {
+          const next = new Set(prev);
+          next.delete(folder);
+          return next;
+        });
+      } else {
+        setOpenNodeIds((prev) => {
+          const next = new Set(prev);
+          next.add(folder);
+          return next;
+        });
 
         // Spec: "Refitting on open may only ever zoom out, never in."
-        if (opening) {
-          setTimeout(() => {
-            const currentZoom = getZoom();
-            fitView({
-              padding: 0.15,
-              maxZoom: currentZoom, // Strictly prevents zooming in
-              duration: 300,
-            });
-          }, 30);
-        }
-
-        return next;
-      });
+        setTimeout(() => {
+          const currentZoom = getZoom();
+          fitView({
+            padding: 0.15,
+            maxZoom: currentZoom, // Strictly prevents zooming in
+            duration: 300,
+          });
+        }, 30);
+      }
     },
-    [fitView, getZoom]
+    [effectiveOpenNodeIds, selectedFileOwner, onSelectDetail, fitView, getZoom]
   );
 
   const handleSelectNode = useCallback(

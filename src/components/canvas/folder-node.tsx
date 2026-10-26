@@ -140,13 +140,12 @@ export const FolderNode = memo(function FolderNode({
     // Folded module node
     return (
       <div
-        className={`group relative flex flex-col justify-between rounded border cursor-pointer select-none bg-card text-card-foreground shadow-xs ${
-          isSelected
+        className={`group relative flex flex-col justify-between rounded border cursor-pointer select-none bg-card text-card-foreground shadow-xs ${isSelected
             ? "border-blue-500 ring-2 ring-blue-500/30"
             : isNodeHovered
               ? "border-sky-500 ring-2 ring-sky-500/40"
               : "border-border hover:border-foreground/50"
-        } ${isDimmed && !isNodeHovered ? "opacity-25" : "opacity-100"}`}
+          } ${isDimmed && !isNodeHovered ? "opacity-25" : "opacity-100"}`}
         style={{ width: actualWidth, height: actualHeight }}
         onClick={(e) => {
           e.stopPropagation();
@@ -211,13 +210,12 @@ export const FolderNode = memo(function FolderNode({
   // Opened folder panel
   return (
     <div
-      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md select-none overflow-hidden ${
-        isSelected
+      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md select-none overflow-hidden ${isSelected
           ? "border-blue-500 ring-2 ring-blue-500/30"
           : hoveredId === folder
             ? "border-sky-500 ring-2 ring-sky-500/40"
             : "border-border"
-      } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
+        } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
       style={{ width: actualWidth, minHeight: actualHeight }}
     >
       {/* Panel Header */}
@@ -254,7 +252,7 @@ export const FolderNode = memo(function FolderNode({
       {/* File Rows with scrolling */}
       <div
         ref={scrollContainerRef}
-        className="nowheel nopan flex flex-col py-0.5 overflow-y-auto overflow-x-hidden max-h-[240px] divide-y divide-border/20"
+        className="nowheel nopan nodrag flex flex-col py-0.5 overflow-y-auto overflow-x-hidden max-h-[240px] divide-y divide-border/20"
         onScroll={handleScroll}
       >
         {files.map((file, idx) => {
@@ -278,15 +276,14 @@ export const FolderNode = memo(function FolderNode({
           return (
             <div
               key={file.path}
-              className={`relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer ${
-                isFileSelected
+              className={`nodrag relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer ${isFileSelected
                   ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium ring-1 ring-inset ring-blue-500/40"
                   : isFileHovered
                     ? "bg-sky-500/20 text-sky-600 dark:text-sky-400 font-medium ring-1 ring-inset ring-sky-500/40"
                     : isConnected
                       ? "text-foreground font-medium"
                       : "text-foreground"
-              } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
+                } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectFile(file.path);

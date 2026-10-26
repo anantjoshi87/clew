@@ -18,7 +18,7 @@ import React, { useMemo, useState } from "react";
 import type { ParsedFile, ParsedEdge, CoverageSummary } from "../../../parser/types";
 import type { FoldedNode } from "@/lib/graph/types";
 import { categorizeFile, CATEGORY_META, getFileCategories } from "@/lib/categories";
-import { detectFramework } from "@/lib/framework";
+import { detectFramework, countRoutes } from "@/lib/framework";
 import { X, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 
 export interface RightPaneProps {
@@ -64,6 +64,11 @@ export function RightPane({
   const detectedFramework = useMemo(() => {
     return detectFramework(edges, files);
   }, [edges, files]);
+
+  // Routes count derived from framework conventions
+  const routesCount = useMemo(() => {
+    return countRoutes(detectedFramework, files);
+  }, [detectedFramework, files]);
 
   // Selected file (if a file is selected)
   const selectedFile = useMemo(() => {
@@ -188,7 +193,10 @@ export function RightPane({
               ? "bg-sky-500/15 text-sky-600 dark:text-sky-400 font-medium ring-1 ring-inset ring-sky-500/40"
               : "text-foreground hover:bg-muted/60"
         }`}
-        onClick={() => onSelectFile(file.path)}
+        onClick={() => {
+          onHoverId(null);
+          onSelectFile(file.path);
+        }}
         onMouseEnter={() => onHoverId(file.path)}
         onMouseLeave={() => onHoverId(null)}
         title={file.relativePath}
@@ -343,7 +351,7 @@ export function RightPane({
                       Dependents
                     </span>
                     <span className="font-semibold text-foreground">
-                      ↓{selectedFile.fanIn}
+                      ↓{dependents.length}
                     </span>
                   </div>
                   <div>
@@ -351,7 +359,7 @@ export function RightPane({
                       Dependencies
                     </span>
                     <span className="font-semibold text-foreground">
-                      ↑{selectedFile.fanOut}
+                      ↑{dependencies.length}
                     </span>
                   </div>
                 </div>
@@ -539,7 +547,7 @@ export function RightPane({
                   </div>
                   <div>
                     <span className="text-[10px] text-muted-foreground block">Routes</span>
-                    <span className="font-semibold text-foreground">0</span>
+                    <span className="font-semibold text-foreground">{routesCount}</span>
                   </div>
                 </div>
 
