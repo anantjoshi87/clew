@@ -439,14 +439,18 @@ function GraphCanvasInner({
         }
       } else if (selectedCategory !== null) {
         // Category filter active in resting state (when nothing is selected)
-        const sourceFileObj = ge.sourceFile ? fileByPath.get(ge.sourceFile) : null;
-        const targetFileObj = ge.targetFile ? fileByPath.get(ge.targetFile) : null;
-        const sourceMatches = sourceFileObj
-          ? categorizeFile(sourceFileObj) === selectedCategory
-          : false;
-        const targetMatches = targetFileObj
-          ? categorizeFile(targetFileObj) === selectedCategory
-          : false;
+        const sources =
+          ge.sourceFiles ?? (ge.sourceFile ? [ge.sourceFile] : []);
+        const targets =
+          ge.targetFiles ?? (ge.targetFile ? [ge.targetFile] : []);
+        const sourceMatches = sources.some((path) => {
+          const fileObj = fileByPath.get(path);
+          return fileObj ? categorizeFile(fileObj) === selectedCategory : false;
+        });
+        const targetMatches = targets.some((path) => {
+          const fileObj = fileByPath.get(path);
+          return fileObj ? categorizeFile(fileObj) === selectedCategory : false;
+        });
 
         // Dim edges that do not connect to any file in the selected category
         if (!sourceMatches && !targetMatches) {
