@@ -13,6 +13,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+const GITHUB_API_TIMEOUT_MS = 15_000;
+const GITHUB_TARBALL_TIMEOUT_MS = 60_000;
 
 export interface RepoCoordinates {
   owner: string;
@@ -71,6 +75,7 @@ export async function fetchRepoMetadata(
       "User-Agent": "clew-app",
       Accept: "application/vnd.github.v3+json",
     },
+    signal: AbortSignal.timeout(GITHUB_API_TIMEOUT_MS),
   });
 
   if (repoRes.status === 404) {
@@ -100,6 +105,7 @@ export async function fetchRepoMetadata(
       "User-Agent": "clew-app",
       Accept: "application/vnd.github.v3+json",
     },
+    signal: AbortSignal.timeout(GITHUB_API_TIMEOUT_MS),
   });
 
   if (!commitRes.ok) {
@@ -151,6 +157,7 @@ export async function fetchAndExtractRepo(
         "User-Agent": "clew-app",
       },
       redirect: "follow",
+      signal: AbortSignal.timeout(GITHUB_TARBALL_TIMEOUT_MS),
     });
 
     if (!res.ok || !res.body) {
@@ -172,14 +179,15 @@ export async function fetchAndExtractRepo(
       stderr += chunk.toString("utf8");
     });
 
-    // Stream body to tar process
+    // Stream body to tar process using awaited pipeline coordinated with tar process exit
     const nodeStream = Readable.fromWeb(
       res.body as import("node:stream/web").ReadableStream
     );
-    nodeStream.pipe(tarProc.stdin);
 
-    await new Promise<void>((resolve, reject) => {
+    let tarProcClosed = false;
+    const tarExitPromise = new Promise<void>((resolve, reject) => {
       tarProc.on("close", (code) => {
+        tarProcClosed = true;
         if (code === 0) {
           resolve();
         } else {
@@ -190,9 +198,28 @@ export async function fetchAndExtractRepo(
           );
         }
       });
-      tarProc.on("error", reject);
-      nodeStream.on("error", reject);
+      tarProc.on("error", (err) => {
+        tarProcClosed = true;
+        reject(err);
+      });
     });
+
+    try {
+      await Promise.all([
+        pipeline(nodeStream, tarProc.stdin),
+        tarExitPromise,
+      ]);
+    } catch (err) {
+      if (!tarProcClosed) {
+        tarProc.kill();
+      }
+      try {
+        await tarExitPromise;
+      } catch (tarErr) {
+        throw tarErr;
+      }
+      throw err;
+    }
 
     return { extractDir, cleanup };
   } catch (error) {

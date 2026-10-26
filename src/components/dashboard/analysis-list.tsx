@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSession } from "@clerk/nextjs";
 import { Analysis } from "@/lib/types";
 import { AnalysisStatusBadge } from "./analysis-status-badge";
@@ -15,6 +16,7 @@ interface AnalysisListProps {
 const STALE_THRESHOLD_MS = 3 * 60 * 1000; // 3 minutes
 
 export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
+  const router = useRouter();
   const [liveUpdates, setLiveUpdates] = useState<Record<string, Partial<Analysis>>>({});
   const [deletedProjectIds, setDeletedProjectIds] = useState<Set<string>>(() => new Set());
   const [currentTime, setCurrentTime] = useState<number>(() => Date.now());
@@ -71,16 +73,23 @@ export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
               { event: "progress" },
               (payload: { payload: { stage?: string; message?: string; status?: Analysis["status"] } }) => {
                 const data = payload.payload;
-                setLiveUpdates((prev) => ({
-                  ...prev,
-                  [analysis.id]: {
-                    ...(prev[analysis.id] ?? {}),
-                    status: data.status,
-                    stage: data.stage,
-                    stage_message: data.message,
-                    updated_at: new Date().toISOString(),
-                  },
-                }));
+                setLiveUpdates((prev) => {
+                  const current = prev[analysis.id] ?? {};
+                  return {
+                    ...prev,
+                    [analysis.id]: {
+                      ...current,
+                      ...(data.status !== undefined ? { status: data.status } : {}),
+                      ...(data.stage !== undefined ? { stage: data.stage } : {}),
+                      ...(data.message !== undefined ? { stage_message: data.message } : {}),
+                      updated_at: new Date().toISOString(),
+                    },
+                  };
+                });
+
+                if (data.status === "completed" || data.status === "failed") {
+                  router.refresh();
+                }
               }
             );
           channel.subscribe();
@@ -99,7 +108,7 @@ export function AnalysisList({ analyses: initialAnalyses }: AnalysisListProps) {
         supabase.removeChannel(ch);
       }
     };
-  }, [initialAnalyses, isLoaded, session, supabase]);
+  }, [initialAnalyses, isLoaded, session, supabase, router]);
 
   return (
     <div className="overflow-hidden rounded-md border border-border bg-card">

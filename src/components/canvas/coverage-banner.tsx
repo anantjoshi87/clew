@@ -11,10 +11,10 @@ interface CoverageBannerProps {
 export function CoverageBanner({ coverage }: CoverageBannerProps) {
   const [collapsed, setCollapsed] = useState(false);
 
-  const total = coverage.totalImportsSeen;
+  const internalTotal = coverage.resolved + coverage.unresolved;
   const percent =
-    total > 0
-      ? Math.round((coverage.resolved / total) * 1000) / 10
+    internalTotal > 0
+      ? Math.round((coverage.resolved / internalTotal) * 1000) / 10
       : 100;
 
   // Banner appears when graph is partial (coverage < 95% or any unresolved internal imports)
@@ -58,7 +58,7 @@ export function CoverageBanner({ coverage }: CoverageBannerProps) {
                   Graph is partial — {percent}% coverage
                 </p>
                 <p className="text-[11px] text-amber-800 dark:text-amber-300/90 mt-0.5 leading-relaxed">
-                  {coverage.resolved} resolved internal edges out of {total} total imports seen.{" "}
+                  {coverage.resolved} resolved internal edges out of {internalTotal} internal imports seen.{" "}
                   {coverage.unresolved} import(s) could not be resolved statically.
                 </p>
               </div>

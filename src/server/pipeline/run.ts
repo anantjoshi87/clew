@@ -13,7 +13,7 @@
  * Database access happens strictly in server code.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient as createSupabaseClient, type SupabaseClient } from "@supabase/supabase-js";
 import { parse } from "../../../parser/index";
 import {
   parseGitHubUrl,
@@ -30,6 +30,7 @@ import type { PipelineStage } from "../../lib/types";
 export interface RunPipelineOptions {
   supabase: SupabaseClient;
   organizationId: string;
+  getAccessToken?: () => Promise<string | null>;
 }
 
 export interface StartAnalysisResult {
@@ -47,10 +48,12 @@ export function normalizeRepoUrl(inputUrl: string): {
   repo: string;
 } {
   const { owner, repo } = parseGitHubUrl(inputUrl);
+  const lowerOwner = owner.toLowerCase();
+  const lowerRepo = repo.toLowerCase();
   return {
-    normalizedUrl: `https://github.com/${owner}/${repo}`,
-    owner,
-    repo,
+    normalizedUrl: `https://github.com/${lowerOwner}/${lowerRepo}`,
+    owner: lowerOwner,
+    repo: lowerRepo,
   };
 }
 
@@ -62,7 +65,27 @@ export async function runPipeline(
   repoUrl: string,
   options: RunPipelineOptions
 ): Promise<void> {
-  const { supabase, organizationId } = options;
+  const { organizationId, getAccessToken } = options;
+  let supabase = options.supabase;
+
+  if (getAccessToken) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
+    supabase = createSupabaseClient(supabaseUrl, supabaseKey, {
+      accessToken: getAccessToken,
+      global: {
+        fetch: async (url, fetchOptions = {}) => {
+          const token = await getAccessToken();
+          const headers = new Headers(fetchOptions.headers);
+          if (token) {
+            headers.set("Authorization", `Bearer ${token}`);
+          }
+          return fetch(url, { ...fetchOptions, headers });
+        },
+      },
+    });
+  }
+
   let currentStage: PipelineStage = "fetch";
   let cleanupFn: (() => Promise<void>) | null = null;
 
@@ -175,19 +198,11 @@ export async function startOrGetAnalysis(
       .maybeSingle();
 
     if (existingAnalysis) {
-      // If completed or currently in flight, return the existing analysis
-      if (
-        existingAnalysis.status === "completed" ||
-        existingAnalysis.status === "parsing" ||
-        existingAnalysis.status === "analyzing" ||
-        existingAnalysis.status === "pending"
-      ) {
-        return {
-          analysisId: existingAnalysis.id,
-          isExisting: true,
-          status: existingAnalysis.status,
-        };
-      }
+      return {
+        analysisId: existingAnalysis.id,
+        isExisting: true,
+        status: existingAnalysis.status,
+      };
     }
   } else {
     // Create new project

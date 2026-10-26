@@ -257,11 +257,11 @@ export async function storeAnalysisResult({
     console.error("Failed to insert insights:", insightErr.message);
   }
 
-  // 4. Compute coverage percent
-  const totalImports = coverage.totalImportsSeen;
+  // 4. Compute coverage percent based on internal imports
+  const internalTotal = coverage.resolved + coverage.unresolved;
   const coveragePercent =
-    totalImports > 0
-      ? Math.round((coverage.resolved / totalImports) * 1000) / 10
+    internalTotal > 0
+      ? Math.round((coverage.resolved / internalTotal) * 1000) / 10
       : 100;
 
   // 5. Finalize analysis record
@@ -280,6 +280,7 @@ export async function storeAnalysisResult({
         coverage_percent: coveragePercent,
         framework,
         skipped_count: skipped.length,
+        skipped,
         coverage,
       },
       updated_at: new Date().toISOString(),
@@ -399,12 +400,16 @@ export async function loadStoredAnalysis(
     unresolvedExamples: [],
   };
 
+  const skipped = Array.isArray(stats.skipped)
+    ? (stats.skipped as ParseResult["skipped"])
+    : [];
+
   const parseResult: ParseResult = {
     root: "",
     parsedAt: analysis.created_at,
     files: parsedFiles,
     edges: parsedEdges,
-    skipped: [],
+    skipped,
     coverage,
   };
 

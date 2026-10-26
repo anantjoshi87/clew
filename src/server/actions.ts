@@ -25,13 +25,18 @@ export async function deleteProjectAction(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("projects")
     .delete()
-    .eq("id", projectId);
+    .eq("id", projectId)
+    .select("id");
 
   if (error) {
     return { success: false, error: error.message };
+  }
+
+  if (!data || data.length === 0) {
+    return { success: false, error: "Repository not found or access denied." };
   }
 
   revalidatePath("/");
@@ -43,7 +48,7 @@ export async function submitRepositoryAction(
   formData: FormData
 ): Promise<SubmitRepoState> {
   await auth.protect();
-  const { orgId } = await auth();
+  const { orgId, getToken } = await auth();
 
   if (!orgId) {
     return { error: "An organization is required to analyze repositories." };
@@ -54,13 +59,18 @@ export async function submitRepositoryAction(
     return { error: "Please enter a GitHub repository URL or owner/repo shorthand." };
   }
 
-  const supabase = await createClient();
+  const getAccessToken = async () => {
+    return (await getToken({ template: "supabase" })) ?? null;
+  };
+
+  const supabase = await createClient(getAccessToken);
 
   let analysisId: string;
   try {
     const result = await startOrGetAnalysis(rawUrl.trim(), {
       supabase,
       organizationId: orgId,
+      getAccessToken,
     });
     analysisId = result.analysisId;
   } catch (err) {
