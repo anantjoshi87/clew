@@ -1,0 +1,365 @@
+/**
+ * Custom node component for the canvas.
+ *
+ * Renders either:
+ *  1. Folded node: compact box whose height carries fan-in, width carries label.
+ *  2. Opened panel: bordered box with header (name, file count, fan-in/fan-out)
+ *     and file rows with individual edge handles.
+ *
+ * Selection dims non-connected nodes and rows.
+ */
+
+"use client";
+
+import React, { memo } from "react";
+import { Handle, Position, useUpdateNodeInternals } from "@xyflow/react";
+import type { ParsedFile } from "../../../parser/types";
+import { categorizeFile, CATEGORY_META } from "@/lib/categories";
+import { ChevronRight, ChevronDown } from "lucide-react";
+
+export interface FolderNodeData extends Record<string, unknown> {
+  folder: string;
+  label: string;
+  files: ParsedFile[];
+  fanIn: number;
+  fanOut: number;
+  isOpen: boolean;
+  actualWidth: number;
+  actualHeight: number;
+  selectedId: string | null; // Selected node folder or file path
+  connectedIds: Set<string>; // Ids kept at full strength
+  hoveredId: string | null; // Hovered node folder or file path
+  visibleFileSet?: Set<string>;
+  onToggleOpen: (folder: string) => void;
+  onSelectNode: (folder: string) => void;
+  onSelectFile: (filePath: string) => void;
+  onHover?: (id: string | null) => void;
+  onVisibleRangeChange?: (folder: string, start: number, end: number) => void;
+}
+
+export const FolderNode = memo(function FolderNode({
+  data,
+}: {
+  data: FolderNodeData;
+}) {
+  const updateNodeInternals = useUpdateNodeInternals();
+  const [scrollIndex, setScrollIndex] = React.useState(0);
+
+  const VISIBLE_COUNT = 10;
+  const ROW_HEIGHT = 24;
+  const lastRangeRef = React.useRef({ start: 0, end: VISIBLE_COUNT });
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+
+  const {
+    folder,
+    label,
+    files,
+    fanIn,
+    fanOut,
+    isOpen,
+    actualWidth,
+    actualHeight,
+    selectedId,
+    connectedIds,
+    hoveredId,
+    visibleFileSet,
+    onToggleOpen,
+    onSelectNode,
+    onSelectFile,
+    onHover,
+    onVisibleRangeChange,
+  } = data;
+
+  const handleScroll = React.useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      const top = e.currentTarget.scrollTop;
+      const newStart = Math.floor(top / ROW_HEIGHT);
+      const newEnd = Math.min(
+        files.length,
+        Math.ceil((top + 240) / ROW_HEIGHT)
+      );
+      if (
+        newStart !== lastRangeRef.current.start ||
+        newEnd !== lastRangeRef.current.end
+      ) {
+        lastRangeRef.current = { start: newStart, end: newEnd };
+        setScrollIndex(newStart);
+        onVisibleRangeChange?.(folder, newStart, newEnd);
+      }
+    },
+    [files.length, folder, onVisibleRangeChange]
+  );
+
+  // Auto-scroll to reveal connected file when selection changes
+  React.useEffect(() => {
+    if (!isOpen || !selectedId || !scrollContainerRef.current) return;
+
+    // Find the first connected file in this folder panel
+    const targetIdx = files.findIndex(
+      (f) => f.path === selectedId || connectedIds.has(f.path)
+    );
+
+    if (targetIdx !== -1) {
+      const currentStart = lastRangeRef.current.start;
+      const currentEnd = lastRangeRef.current.end;
+
+      // If the target file is outside the currently visible viewport, scroll to it
+      if (targetIdx < currentStart || targetIdx >= currentEnd) {
+        const newScrollTop = Math.max(0, targetIdx * ROW_HEIGHT);
+        scrollContainerRef.current.scrollTop = newScrollTop;
+
+        const newStart = Math.floor(newScrollTop / ROW_HEIGHT);
+        const newEnd = Math.min(
+          files.length,
+          Math.ceil((newScrollTop + 240) / ROW_HEIGHT)
+        );
+
+        lastRangeRef.current = { start: newStart, end: newEnd };
+        setScrollIndex(newStart);
+        onVisibleRangeChange?.(folder, newStart, newEnd);
+      }
+    }
+  }, [isOpen, selectedId, connectedIds, files, folder, onVisibleRangeChange]);
+
+  React.useEffect(() => {
+    updateNodeInternals(folder);
+  }, [isOpen, folder, scrollIndex, visibleFileSet, selectedId, updateNodeInternals]);
+
+  const isSelected = selectedId === folder;
+  const isNodeHovered =
+    hoveredId === folder || files.some((f) => f.path === hoveredId);
+  const isOwnerOfSelectedFile =
+    selectedId !== null && files.some((f) => f.path === selectedId);
+  const isDimmed =
+    selectedId !== null &&
+    !isSelected &&
+    !isOwnerOfSelectedFile &&
+    !connectedIds.has(folder);
+
+  if (!isOpen) {
+    // Folded module node
+    return (
+      <div
+        className={`group relative flex flex-col justify-between rounded border cursor-pointer select-none bg-card text-card-foreground shadow-xs ${isSelected
+            ? "border-blue-500 ring-2 ring-blue-500/30"
+            : isNodeHovered
+              ? "border-sky-500 ring-2 ring-sky-500/40"
+              : "border-border hover:border-foreground/50"
+          } ${isDimmed && !isNodeHovered ? "opacity-25" : "opacity-100"}`}
+        style={{ width: actualWidth, height: actualHeight }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectNode(folder);
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          onToggleOpen(folder);
+        }}
+        onMouseEnter={() => onHover?.(folder)}
+        onMouseLeave={() => onHover?.(null)}
+      >
+        <Handle
+          type="target"
+          position={Position.Left}
+          className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
+        />
+
+        {/* Header row */}
+        <div className="flex items-center justify-between px-2 pt-1.5 gap-1.5">
+          <span
+            className="truncate font-mono text-xs font-semibold text-foreground tracking-tight"
+            title={folder}
+          >
+            {label}
+          </span>
+          <button
+            type="button"
+            className="shrink-0 p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded"
+            title="Open folder panel"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleOpen(folder);
+            }}
+          >
+            <ChevronRight className="h-3 w-3" />
+          </button>
+        </div>
+
+        {/* Footer row: count and fan-in indicator */}
+        <div className="flex items-center justify-between px-2 pb-1.5 font-mono text-[10px] text-muted-foreground">
+          <span>{files.length} files</span>
+          <span className="flex items-center gap-1.5">
+            <span title="fan-in (dependencies on this folder)" className="text-emerald-600 dark:text-emerald-400">
+              ↓{fanIn}
+            </span>
+            <span title="fan-out" className="text-amber-600 dark:text-amber-400">
+              ↑{fanOut}
+            </span>
+          </span>
+        </div>
+
+        <Handle
+          type="source"
+          position={Position.Right}
+          className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
+        />
+      </div>
+    );
+  }
+
+  // Opened folder panel
+  return (
+    <div
+      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md select-none overflow-hidden ${isSelected
+          ? "border-blue-500 ring-2 ring-blue-500/30"
+          : hoveredId === folder
+            ? "border-sky-500 ring-2 ring-sky-500/40"
+            : "border-border"
+        } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
+      style={{ width: actualWidth, minHeight: actualHeight }}
+    >
+      {/* Panel Header */}
+      <div
+        className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-muted/30 px-2.5 cursor-pointer hover:bg-muted/60 transition-colors"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleOpen(folder);
+        }}
+        onMouseEnter={() => onHover?.(folder)}
+        onMouseLeave={() => onHover?.(null)}
+        title="Click header to close folder panel"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-mono text-xs font-semibold text-foreground">
+            {label}
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            ({files.length})
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground shrink-0">
+          <span title="fan-in" className="text-emerald-600 dark:text-emerald-400">
+            ↓{fanIn}
+          </span>
+          <span title="fan-out" className="text-amber-600 dark:text-amber-400">
+            ↑{fanOut}
+          </span>
+        </div>
+      </div>
+
+      {/* File Rows with scrolling */}
+      <div
+        ref={scrollContainerRef}
+        className="nowheel nopan nodrag flex flex-col py-0.5 overflow-y-auto overflow-x-hidden max-h-[240px] divide-y divide-border/20"
+        onScroll={handleScroll}
+      >
+        {files.map((file, idx) => {
+          const isFileSelected = selectedId === file.path;
+          const isFileHovered = hoveredId === file.path;
+          const isConnected =
+            selectedId !== null && connectedIds.has(file.path);
+          const isFileDimmed =
+            selectedId !== null && !isFileSelected && !isConnected && !isFileHovered;
+
+          const category = categorizeFile(file);
+          const meta = CATEGORY_META[category] ?? CATEGORY_META.other;
+
+          // Only render handle if file is currently present in the visible viewport
+          const isHandleVisible =
+            files.length <= VISIBLE_COUNT ||
+            (visibleFileSet
+              ? visibleFileSet.has(file.path)
+              : idx >= scrollIndex && idx < scrollIndex + VISIBLE_COUNT);
+
+          return (
+            <div
+              key={file.path}
+              className={`nodrag relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer ${isFileSelected
+                  ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium ring-1 ring-inset ring-blue-500/40"
+                  : isFileHovered
+                    ? "bg-sky-500/20 text-sky-600 dark:text-sky-400 font-medium ring-1 ring-inset ring-sky-500/40"
+                    : isConnected
+                      ? "text-foreground font-medium"
+                      : "text-foreground"
+                } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectFile(file.path);
+              }}
+              onMouseEnter={() => onHover?.(file.path)}
+              onMouseLeave={() => onHover?.(null)}
+            >
+              {/* Target handle for this specific file row (only when visible) */}
+              {isHandleVisible && (
+                <>
+                  <Handle
+                    type="target"
+                    position={Position.Left}
+                    id={`target-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
+                  />
+                  <Handle
+                    type="source"
+                    position={Position.Left}
+                    id={`intra-source-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-transparent !border-none !pointer-events-none"
+                  />
+                </>
+              )}
+
+              {/* File kind swatch */}
+              <span
+                className="h-2 w-2 shrink-0 rounded-[1.5px] mr-1.5"
+                style={{ backgroundColor: meta.color }}
+                aria-hidden="true"
+              />
+
+              {/* Filename */}
+              <span
+                className="truncate min-w-0 font-mono text-[11px] leading-none"
+                title={file.relativePath}
+              >
+                {file.name}
+              </span>
+
+              {/* File fan-in/fan-out metrics */}
+              <span className="ml-auto font-mono text-[10px] text-muted-foreground shrink-0 pl-2 flex items-center gap-1.5">
+                {file.fanIn > 0 && (
+                  <span title="fan-in (incoming)" className="text-emerald-600 dark:text-emerald-400">
+                    ↓{file.fanIn}
+                  </span>
+                )}
+                {file.fanOut > 0 && (
+                  <span title="fan-out (outgoing)" className="text-amber-600 dark:text-amber-400">
+                    ↑{file.fanOut}
+                  </span>
+                )}
+                <span>{file.lines}L</span>
+              </span>
+
+              {/* Source handle for this specific file row (only when visible) */}
+              {isHandleVisible && (
+                <>
+                  <Handle
+                    type="source"
+                    position={Position.Right}
+                    id={`source-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
+                  />
+                  <Handle
+                    type="target"
+                    position={Position.Right}
+                    id={`intra-target-${file.path}`}
+                    className="!w-1.5 !h-1.5 !bg-transparent !border-none !pointer-events-none"
+                  />
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
