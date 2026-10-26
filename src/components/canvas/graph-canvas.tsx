@@ -39,6 +39,7 @@ import { computeFoldedNodes } from "@/lib/graph/folding";
 import { deriveGraphEdges } from "@/lib/graph/edges";
 import { computeLayout } from "@/lib/graph/layout";
 import { useTheme } from "@/components/theme-provider";
+import { categorizeFile } from "@/lib/categories";
 import { FolderNode, type FolderNodeData } from "./folder-node";
 
 function CustomEdge(props: EdgeProps) {
@@ -70,9 +71,10 @@ function CustomEdge(props: EdgeProps) {
 
     if (isLeft || isRight) {
       const dy = targetY - sourceY;
+      if (dy === 0) return null;
       const dist = Math.abs(dy);
       // Bow outwards into canvas margin proportional to row distance
-      const bow = Math.min(36, Math.max(16, dist * 0.45));
+      const bow = Math.min(40, Math.max(16, dist * 0.5));
       const cX = isLeft ? sourceX - bow : sourceX + bow;
       const path = `M ${sourceX} ${sourceY} C ${cX} ${sourceY}, ${cX} ${targetY}, ${targetX} ${targetY}`;
       return (
@@ -119,6 +121,7 @@ interface GraphCanvasInnerProps {
   files: ParsedFile[];
   rawEdges: ParsedEdge[];
   selectedId?: string | null;
+  selectedCategory?: string | null;
   onSelectDetail?: (selected: { type: "node" | "file"; id: string; file?: ParsedFile } | null) => void;
   hoveredId?: string | null;
   onHoverId?: (id: string | null) => void;
@@ -128,6 +131,7 @@ function GraphCanvasInner({
   files,
   rawEdges,
   selectedId: propSelectedId,
+  selectedCategory = null,
   onSelectDetail,
   hoveredId = null,
   onHoverId,
@@ -361,6 +365,7 @@ function GraphCanvasInner({
         actualWidth: pn.actualWidth,
         actualHeight: pn.actualHeight,
         selectedId,
+        selectedCategory,
         connectedIds,
         hoveredId,
         visibleFileSet: visibleFilesByFolder.get(pn.folder),
@@ -374,6 +379,7 @@ function GraphCanvasInner({
   }, [
     positionedNodes,
     selectedId,
+    selectedCategory,
     connectedIds,
     hoveredId,
     visibleFilesByFolder,
@@ -412,13 +418,13 @@ function GraphCanvasInner({
         if (isOut) {
           // Spec: Outgoing is amber
           stroke = "#f59e0b";
-          strokeWidth = 1.25;
+          strokeWidth = 1.75;
           opacity = 1;
           zIndex = 2;
         } else if (isIn) {
           // Spec: Incoming is green
           stroke = "#10b981";
-          strokeWidth = 1.25;
+          strokeWidth = 1.75;
           opacity = 1;
           zIndex = 2;
         } else {
@@ -428,17 +434,33 @@ function GraphCanvasInner({
               ? "rgba(161, 161, 170, 0.2)"
               : "rgba(100, 116, 139, 0.2)";
           strokeWidth = 1;
-          opacity = 0.15;
+          opacity = 0.12;
           zIndex = 0;
+        }
+      } else if (selectedCategory !== null) {
+        // Category filter active in resting state (when nothing is selected)
+        const sourceFileObj = ge.sourceFile ? fileByPath.get(ge.sourceFile) : null;
+        const targetFileObj = ge.targetFile ? fileByPath.get(ge.targetFile) : null;
+        const sourceMatches = sourceFileObj
+          ? categorizeFile(sourceFileObj) === selectedCategory
+          : false;
+        const targetMatches = targetFileObj
+          ? categorizeFile(targetFileObj) === selectedCategory
+          : false;
+
+        // Dim edges that do not connect to any file in the selected category
+        if (!sourceMatches && !targetMatches) {
+          opacity = 0.1;
+          strokeWidth = 1;
         }
       }
 
-      // Hover lighting elevates edge with sky blue
+      // Hover lighting elevates edge with sky blue (always highest priority)
       if (isHovered) {
         stroke = theme === "dark" ? "#38bdf8" : "#0284c7";
         strokeWidth = 2.25;
         opacity = 1;
-        zIndex = 2; // Always stay below nodes (folded node is zIndex 5, panel is zIndex 20)
+        zIndex = 3; // Elevated above dimmed edges
       }
 
       return {
@@ -459,7 +481,7 @@ function GraphCanvasInner({
         zIndex,
       };
     });
-  }, [graphEdges, selectedId, hoveredId, theme]);
+  }, [graphEdges, selectedId, selectedCategory, hoveredId, theme, fileByPath]);
 
   // Initial fitView on mount
   const initialFitRef = useRef(false);

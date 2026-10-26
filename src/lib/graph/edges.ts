@@ -85,15 +85,10 @@ export function deriveGraphEdges(
     let targetHandle: string | undefined;
 
     if (sourceNodeId === targetNodeId) {
-      if (raw.targetFile === selectedId) {
-        // Incoming dependency to selected file: connect on left handles
-        sourceHandle = `intra-source-${raw.sourceFile}`;
-        targetHandle = `target-${raw.targetFile}`;
-      } else {
-        // Outgoing dependency from selected file: connect on right handles
-        sourceHandle = `source-${raw.sourceFile}`;
-        targetHandle = `intra-target-${raw.targetFile}`;
-      }
+      // Intra-folder dependencies always connect on right handles so they bow
+      // cleanly into the right margin and never collide with external incoming edges on the left
+      sourceHandle = `source-${raw.sourceFile}`;
+      targetHandle = `intra-target-${raw.targetFile}`;
     } else {
       if (isSourceOpen) {
         const sourceVisibleFiles = visibleFilesByFolder?.get(sourceNodeId);
