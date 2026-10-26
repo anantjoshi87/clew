@@ -92,28 +92,29 @@ export const FolderNode = memo(function FolderNode({
     [files.length, folder, onVisibleRangeChange]
   );
 
-  // Auto-scroll to reveal connected file when selection changes
+  // Auto-scroll to reveal selected or connected file when selection changes
   React.useEffect(() => {
     if (!isOpen || !selectedId || !scrollContainerRef.current) return;
 
-    // Find the first connected file in this folder panel
-    const targetIdx = files.findIndex(
-      (f) => f.path === selectedId || connectedIds.has(f.path)
-    );
+    // Prioritize selected file first, then fall back to connected files
+    let targetIdx = files.findIndex((f) => f.path === selectedId);
+    if (targetIdx === -1) {
+      targetIdx = files.findIndex((f) => connectedIds.has(f.path));
+    }
 
     if (targetIdx !== -1) {
       const currentStart = lastRangeRef.current.start;
       const currentEnd = lastRangeRef.current.end;
 
-      // If the target file is outside the currently visible viewport, scroll to it
+      // Scroll to file with padding if outside viewport or on initial panel open
       if (targetIdx < currentStart || targetIdx >= currentEnd) {
-        const newScrollTop = Math.max(0, targetIdx * ROW_HEIGHT);
-        scrollContainerRef.current.scrollTop = newScrollTop;
+        const targetScrollTop = Math.max(0, (targetIdx - 2) * ROW_HEIGHT);
+        scrollContainerRef.current.scrollTop = targetScrollTop;
 
-        const newStart = Math.floor(newScrollTop / ROW_HEIGHT);
+        const newStart = Math.floor(targetScrollTop / ROW_HEIGHT);
         const newEnd = Math.min(
           files.length,
-          Math.ceil((newScrollTop + 240) / ROW_HEIGHT)
+          Math.ceil((targetScrollTop + 240) / ROW_HEIGHT)
         );
 
         lastRangeRef.current = { start: newStart, end: newEnd };

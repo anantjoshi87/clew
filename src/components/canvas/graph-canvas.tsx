@@ -187,17 +187,34 @@ function GraphCanvasInner({
     return computeLayout(foldedNodes, initialEdges, effectiveOpenNodeIds);
   }, [foldedNodes, rawEdges, fileToNodeId, existingNodeIds, effectiveOpenNodeIds]);
 
-  // Derive visible files for open panels (defaults to first 10 files if un-scrolled)
+  // Derive visible files for open panels (defaults to first 10 files if un-scrolled, or centered around selected file)
   const visibleFilesByFolder = useMemo(() => {
     const map = new Map<string, Set<string>>();
     const VISIBLE_COUNT = 10;
 
     for (const pn of positionedNodes) {
       if (!pn.isOpen) continue;
-      const range = visibleRanges.get(pn.folder) ?? {
-        start: 0,
-        end: Math.min(pn.files.length, VISIBLE_COUNT),
-      };
+      let range = visibleRanges.get(pn.folder);
+      if (!range) {
+        const selectedIdx = selectedId
+          ? pn.files.findIndex((f) => f.path === selectedId)
+          : -1;
+        if (selectedIdx !== -1) {
+          const start = Math.max(
+            0,
+            Math.min(selectedIdx - 2, pn.files.length - VISIBLE_COUNT)
+          );
+          range = {
+            start,
+            end: Math.min(pn.files.length, start + VISIBLE_COUNT),
+          };
+        } else {
+          range = {
+            start: 0,
+            end: Math.min(pn.files.length, VISIBLE_COUNT),
+          };
+        }
+      }
       const visibleFiles = new Set(
         pn.files.slice(range.start, range.end).map((f) => f.path)
       );
@@ -205,7 +222,7 @@ function GraphCanvasInner({
     }
 
     return map;
-  }, [positionedNodes, visibleRanges]);
+  }, [positionedNodes, visibleRanges, selectedId]);
 
   // 3. Derive accurate canvas edges (connecting to rows when open, filtered to visible files)
   const graphEdges = useMemo(() => {
@@ -497,6 +514,27 @@ function GraphCanvasInner({
       }, 50);
     }
   }, [positionedNodes, fitView]);
+
+  // Bring node into view when selected from right pane or rail
+  useEffect(() => {
+    if (!selectedId) return;
+
+    const targetNodeId = fileToNodeId.get(selectedId) ?? selectedId;
+    if (!targetNodeId || !existingNodeIds.has(targetNodeId)) return;
+
+    // Bring node into view on canvas without over-zooming
+    const timer = setTimeout(() => {
+      const currentZoom = getZoom();
+      fitView({
+        nodes: [{ id: targetNodeId }],
+        padding: 0.35,
+        maxZoom: Math.min(currentZoom, 1),
+        duration: 350,
+      });
+    }, 60);
+
+    return () => clearTimeout(timer);
+  }, [selectedId, fileToNodeId, existingNodeIds, fitView, getZoom]);
 
   return (
     <div

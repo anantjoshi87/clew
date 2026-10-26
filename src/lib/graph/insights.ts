@@ -12,6 +12,7 @@
  */
 
 import type { ParsedEdge, ParsedFile } from "../../../parser/types";
+import { detectFramework } from "../framework";
 
 export interface CycleItem {
   files: ParsedFile[];
@@ -27,7 +28,7 @@ export interface InsightsResult {
 export const INSIGHT_SENTENCES = {
   unimported: "Files nothing imports.",
   unusualFanIn: "Files an unusual number of things import.",
-  cycles: "Import cycles.",
+  cycles: "Import cycles (up to 8 files).",
   oversized: "Files that are simply too long.",
 } as const;
 
@@ -35,7 +36,14 @@ export const INSIGHT_SENTENCES = {
  * Checks if a file is reached via framework conventions rather than explicit imports.
  * Pages, routes, layouts, middleware, and config files are reached by framework runtime.
  */
-export function isFrameworkConvention(file: ParsedFile): boolean {
+export function isFrameworkConvention(
+  file: ParsedFile,
+  framework?: string
+): boolean {
+  if (framework === "None detected") {
+    return false;
+  }
+
   const rel = file.relativePath.toLowerCase();
   const name = file.name.toLowerCase();
 
@@ -57,15 +65,37 @@ export function isFrameworkConvention(file: ParsedFile): boolean {
     return true;
   }
 
-  // Next.js Pages Router conventions & route directories
-  if (
-    rel.startsWith("pages/") ||
-    rel.startsWith("src/pages/") ||
-    rel.startsWith("routes/") ||
-    rel.startsWith("src/routes/") ||
-    rel.startsWith("app/routes/")
-  ) {
-    return true;
+  // Directory-based exclusions only for the detected framework's conventions
+  if (framework === "Next.js" || framework === "Astro") {
+    if (rel.startsWith("pages/") || rel.startsWith("src/pages/")) {
+      return true;
+    }
+  } else if (framework === "Remix") {
+    if (
+      rel.startsWith("routes/") ||
+      rel.startsWith("src/routes/") ||
+      rel.startsWith("app/routes/") ||
+      rel === "app/root.tsx" ||
+      rel === "app/root.jsx"
+    ) {
+      return true;
+    }
+  } else if (framework === "SvelteKit") {
+    if (rel.startsWith("src/routes/") || rel.startsWith("routes/")) {
+      return true;
+    }
+  } else if (!framework) {
+    if (
+      rel.startsWith("pages/") ||
+      rel.startsWith("src/pages/") ||
+      rel.startsWith("routes/") ||
+      rel.startsWith("src/routes/") ||
+      rel.startsWith("app/routes/") ||
+      rel === "app/root.tsx" ||
+      rel === "app/root.jsx"
+    ) {
+      return true;
+    }
   }
 
   // Middleware & Instrumentation
@@ -92,11 +122,6 @@ export function isFrameworkConvention(file: ParsedFile): boolean {
     return true;
   }
 
-  // Remix root convention
-  if (rel === "app/root.tsx" || rel === "app/root.jsx") {
-    return true;
-  }
-
   return false;
 }
 
@@ -104,8 +129,11 @@ export function isFrameworkConvention(file: ParsedFile): boolean {
  * 1. Files nothing imports.
  * Excludes framework entry points like pages, routes, layouts, middleware, and config.
  */
-export function findUnimportedFiles(files: ParsedFile[]): ParsedFile[] {
-  return files.filter((f) => f.fanIn === 0 && !isFrameworkConvention(f));
+export function findUnimportedFiles(
+  files: ParsedFile[],
+  framework?: string
+): ParsedFile[] {
+  return files.filter((f) => f.fanIn === 0 && !isFrameworkConvention(f, framework));
 }
 
 /**
@@ -125,16 +153,104 @@ export function findUnusualFanInFiles(files: ParsedFile[]): ParsedFile[] {
     .sort((a, b) => b.fanIn - a.fanIn);
 }
 
+export const MAX_CYCLES = 25;
+export const MAX_CYCLE_LENGTH = 8;
+
+/**
+ * Iterative Tarjan's Strongly Connected Components (SCC) algorithm.
+ * Uses an explicit call stack to guarantee no call stack overflows on large repositories.
+ */
+function computeIterativeSCCs(
+  nodes: string[],
+  adj: Map<string, string[]>
+): { nodeComponent: Map<string, number>; componentSize: Map<number, number> } {
+  let index = 0;
+  let componentCount = 0;
+  const indices = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const sccStack: string[] = [];
+  const nodeComponent = new Map<string, number>();
+  const componentSize = new Map<number, number>();
+
+  for (const root of nodes) {
+    if (indices.has(root)) continue;
+
+    const callStack: { u: string; edgeIdx: number }[] = [
+      { u: root, edgeIdx: 0 },
+    ];
+    indices.set(root, index);
+    lowlink.set(root, index);
+    index++;
+    sccStack.push(root);
+    onStack.add(root);
+
+    while (callStack.length > 0) {
+      const frame = callStack[callStack.length - 1];
+      const u = frame.u;
+      const neighbors = adj.get(u) || [];
+
+      if (frame.edgeIdx < neighbors.length) {
+        const v = neighbors[frame.edgeIdx];
+        frame.edgeIdx++;
+
+        if (!indices.has(v)) {
+          indices.set(v, index);
+          lowlink.set(v, index);
+          index++;
+          sccStack.push(v);
+          onStack.add(v);
+          callStack.push({ u: v, edgeIdx: 0 });
+        } else if (onStack.has(v)) {
+          const currentLow = lowlink.get(u)!;
+          const vIndex = indices.get(v)!;
+          if (vIndex < currentLow) {
+            lowlink.set(u, vIndex);
+          }
+        }
+      } else {
+        callStack.pop();
+
+        if (callStack.length > 0) {
+          const parent = callStack[callStack.length - 1].u;
+          const parentLow = lowlink.get(parent)!;
+          const uLow = lowlink.get(u)!;
+          if (uLow < parentLow) {
+            lowlink.set(parent, uLow);
+          }
+        }
+
+        if (lowlink.get(u) === indices.get(u)) {
+          const compId = componentCount++;
+          let count = 0;
+          while (sccStack.length > 0) {
+            const w = sccStack.pop()!;
+            onStack.delete(w);
+            nodeComponent.set(w, compId);
+            count++;
+            if (w === u) break;
+          }
+          componentSize.set(compId, count);
+        }
+      }
+    }
+  }
+
+  return { nodeComponent, componentSize };
+}
+
 /**
  * 3. Import cycles.
  * Strictly iterative cycle finder using an explicit stack (no recursion).
+ * Pre-filtered with an iterative Tarjan pass to restrict search to strongly connected components.
  * Prevents call stack overflows on large real-world repositories.
+ * Results cover cycles of up to eight files, capped at 25 cycles.
  */
 export function findImportCycles(
   edges: ParsedEdge[],
   files: ParsedFile[],
-  maxCycles = 25,
-  maxCycleLength = 8
+  maxCycles = MAX_CYCLES,
+  maxCycleLength = MAX_CYCLE_LENGTH
 ): CycleItem[] {
   const fileByPath = new Map<string, ParsedFile>();
   for (const f of files) {
@@ -158,11 +274,19 @@ export function findImportCycles(
   }
 
   const nodes = Array.from(adj.keys()).sort();
+  const { nodeComponent, componentSize } = computeIterativeSCCs(nodes, adj);
   const rawCycles: string[][] = [];
 
-  // Iterative DFS cycle search with canonical node ordering
+  // Iterative DFS cycle search with canonical node ordering within SCCs
   for (let i = 0; i < nodes.length; i++) {
     const startNode = nodes[i];
+    const compId = nodeComponent.get(startNode);
+    if (compId === undefined) continue;
+
+    // Skip nodes that cannot belong to a cycle (SCC size < 2)
+    const size = componentSize.get(compId) ?? 0;
+    if (size < 2) continue;
+
     const path = [startNode];
     const inPath = new Set<string>([startNode]);
     const stack = [{ node: startNode, edgeIdx: 0 }];
@@ -171,15 +295,24 @@ export function findImportCycles(
       if (rawCycles.length >= maxCycles) break;
 
       const top = stack[stack.length - 1];
-      const neighbors = adj.get(top.node) || [];
+      const allNeighbors = adj.get(top.node) || [];
 
-      if (top.edgeIdx < neighbors.length) {
-        const next = neighbors[top.edgeIdx];
+      if (top.edgeIdx < allNeighbors.length) {
+        const next = allNeighbors[top.edgeIdx];
         top.edgeIdx++;
+
+        // Restrict traversal to neighbors in the same strongly connected component
+        if (nodeComponent.get(next) !== compId) {
+          continue;
+        }
 
         if (next === startNode && path.length > 1) {
           rawCycles.push([...path, startNode]);
-        } else if (next > startNode && !inPath.has(next) && path.length < maxCycleLength) {
+        } else if (
+          next > startNode &&
+          !inPath.has(next) &&
+          path.length < maxCycleLength
+        ) {
           path.push(next);
           inPath.add(next);
           stack.push({ node: next, edgeIdx: 0 });
@@ -217,10 +350,12 @@ export function findOversizedFiles(files: ParsedFile[], lineThreshold = 500): Pa
  */
 export function computeInsights(
   edges: ParsedEdge[],
-  files: ParsedFile[]
+  files: ParsedFile[],
+  framework?: string
 ): InsightsResult {
+  const fw = framework ?? detectFramework(edges, files);
   return {
-    unimportedFiles: findUnimportedFiles(files),
+    unimportedFiles: findUnimportedFiles(files, fw),
     unusualFanInFiles: findUnusualFanInFiles(files),
     cycles: findImportCycles(edges, files),
     oversizedFiles: findOversizedFiles(files),
