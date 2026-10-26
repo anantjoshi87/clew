@@ -25,6 +25,7 @@ interface CanvasShellProps {
 export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
   const categories = getFileCategories(data.files);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const hoverTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
 
@@ -110,7 +111,12 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
       {/* Three-column layout */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left Rail */}
-        <LeftRail categories={categories} totalFiles={data.files.length} />
+        <LeftRail
+          categories={categories}
+          totalFiles={data.files.length}
+          selectedCategory={selectedCategory}
+          onSelectCategory={setSelectedCategory}
+        />
 
         {/* Center: Graph Canvas */}
         <main
@@ -121,6 +127,7 @@ export function CanvasShell({ data, repoName = "hono" }: CanvasShellProps) {
             files={data.files}
             rawEdges={data.edges}
             selectedId={selectedId}
+            selectedCategory={selectedCategory}
             onSelectDetail={handleSelectDetail}
             hoveredId={hoveredId}
             onHoverId={handleHoverId}

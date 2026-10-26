@@ -27,6 +27,7 @@ export interface FolderNodeData extends Record<string, unknown> {
   actualWidth: number;
   actualHeight: number;
   selectedId: string | null; // Selected node folder or file path
+  selectedCategory?: string | null; // Category filter from left rail
   connectedIds: Set<string>; // Ids kept at full strength
   hoveredId: string | null; // Hovered node folder or file path
   visibleFileSet?: Set<string>;
@@ -60,6 +61,7 @@ export const FolderNode = memo(function FolderNode({
     actualWidth,
     actualHeight,
     selectedId,
+    selectedCategory = null,
     connectedIds,
     hoveredId,
     visibleFileSet,
@@ -125,16 +127,21 @@ export const FolderNode = memo(function FolderNode({
     updateNodeInternals(folder);
   }, [isOpen, folder, scrollIndex, visibleFileSet, selectedId, updateNodeInternals]);
 
+  const matchedCategoryCount = React.useMemo(() => {
+    if (!selectedCategory) return 0;
+    return files.filter((f) => categorizeFile(f) === selectedCategory).length;
+  }, [files, selectedCategory]);
+
   const isSelected = selectedId === folder;
   const isNodeHovered =
     hoveredId === folder || files.some((f) => f.path === hoveredId);
   const isOwnerOfSelectedFile =
     selectedId !== null && files.some((f) => f.path === selectedId);
+  const isFolderActive =
+    isSelected || isOwnerOfSelectedFile || connectedIds.has(folder) || isNodeHovered;
   const isDimmed =
-    selectedId !== null &&
-    !isSelected &&
-    !isOwnerOfSelectedFile &&
-    !connectedIds.has(folder);
+    !isFolderActive &&
+    (selectedId !== null || (selectedCategory !== null && matchedCategoryCount === 0));
 
   if (!isOpen) {
     // Folded module node
@@ -145,7 +152,7 @@ export const FolderNode = memo(function FolderNode({
             : isNodeHovered
               ? "border-sky-500 ring-2 ring-sky-500/40"
               : "border-border hover:border-foreground/50"
-          } ${isDimmed && !isNodeHovered ? "opacity-25" : "opacity-100"}`}
+          } ${isDimmed ? "opacity-25" : "opacity-100"}`}
         style={{ width: actualWidth, height: actualHeight }}
         onClick={(e) => {
           e.stopPropagation();
@@ -187,7 +194,19 @@ export const FolderNode = memo(function FolderNode({
 
         {/* Footer row: count and fan-in indicator */}
         <div className="flex items-center justify-between px-2 pb-1.5 font-mono text-[10px] text-muted-foreground">
-          <span>{files.length} files</span>
+          {selectedCategory ? (
+            <span
+              className={
+                matchedCategoryCount > 0
+                  ? "font-semibold text-blue-600 dark:text-blue-400"
+                  : "text-muted-foreground/60"
+              }
+            >
+              {matchedCategoryCount} of {files.length}
+            </span>
+          ) : (
+            <span>{files.length} files</span>
+          )}
           <span className="flex items-center gap-1.5">
             <span title="fan-in (dependencies on this folder)" className="text-emerald-600 dark:text-emerald-400">
               ↓{fanIn}
@@ -215,8 +234,8 @@ export const FolderNode = memo(function FolderNode({
           : hoveredId === folder
             ? "border-sky-500 ring-2 ring-sky-500/40"
             : "border-border"
-        } ${isDimmed && hoveredId !== folder ? "opacity-25" : "opacity-100"}`}
-      style={{ width: actualWidth, minHeight: actualHeight }}
+        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+      style={{ width: actualWidth, height: actualHeight }}
     >
       {/* Panel Header */}
       <div
@@ -237,6 +256,17 @@ export const FolderNode = memo(function FolderNode({
           <span className="font-mono text-[10px] text-muted-foreground">
             ({files.length})
           </span>
+          {selectedCategory && (
+            <span
+              className={`font-mono text-[10px] px-1 py-0.5 rounded border ${
+                matchedCategoryCount > 0
+                  ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30 font-medium"
+                  : "bg-muted text-muted-foreground border-border"
+              }`}
+            >
+              {matchedCategoryCount} matched
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground shrink-0">
@@ -252,7 +282,7 @@ export const FolderNode = memo(function FolderNode({
       {/* File Rows with scrolling */}
       <div
         ref={scrollContainerRef}
-        className="nowheel nopan nodrag flex flex-col py-0.5 overflow-y-auto overflow-x-hidden max-h-[240px] divide-y divide-border/20"
+        className="nowheel nopan nodrag flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden divide-y divide-border/20 cursor-default"
         onScroll={handleScroll}
       >
         {files.map((file, idx) => {
@@ -260,8 +290,12 @@ export const FolderNode = memo(function FolderNode({
           const isFileHovered = hoveredId === file.path;
           const isConnected =
             selectedId !== null && connectedIds.has(file.path);
+          const isCategoryMatch =
+            !selectedCategory || categorizeFile(file) === selectedCategory;
+          const isFileActive = isFileSelected || isConnected || isFileHovered;
           const isFileDimmed =
-            selectedId !== null && !isFileSelected && !isConnected && !isFileHovered;
+            !isFileActive &&
+            (selectedId !== null || (selectedCategory !== null && !isCategoryMatch));
 
           const category = categorizeFile(file);
           const meta = CATEGORY_META[category] ?? CATEGORY_META.other;
@@ -293,20 +327,12 @@ export const FolderNode = memo(function FolderNode({
             >
               {/* Target handle for this specific file row (only when visible) */}
               {isHandleVisible && (
-                <>
-                  <Handle
-                    type="target"
-                    position={Position.Left}
-                    id={`target-${file.path}`}
-                    className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
-                  />
-                  <Handle
-                    type="source"
-                    position={Position.Left}
-                    id={`intra-source-${file.path}`}
-                    className="!w-1.5 !h-1.5 !bg-transparent !border-none !pointer-events-none"
-                  />
-                </>
+                <Handle
+                  type="target"
+                  position={Position.Left}
+                  id={`target-${file.path}`}
+                  className="!w-1.5 !h-1.5 !bg-muted-foreground/60 !border-none !pointer-events-none"
+                />
               )}
 
               {/* File kind swatch */}

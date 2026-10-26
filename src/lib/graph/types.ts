@@ -25,6 +25,8 @@ export interface GraphEdge {
   targetHandle?: string;
   sourceFile: string;
   targetFile: string;
+  sourceFiles?: string[];
+  targetFiles?: string[];
   count?: number;
 }
 

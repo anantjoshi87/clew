@@ -19,7 +19,19 @@ import type { ParsedFile, ParsedEdge, CoverageSummary } from "../../../parser/ty
 import type { FoldedNode } from "@/lib/graph/types";
 import { categorizeFile, CATEGORY_META, getFileCategories } from "@/lib/categories";
 import { detectFramework, countRoutes } from "@/lib/framework";
-import { X, ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import {
+  X,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
+import { transitiveWalk } from "@/lib/graph/traversal";
+import {
+  computeInsights,
+  INSIGHT_SENTENCES,
+  type InsightsResult,
+} from "@/lib/graph/insights";
 
 export interface RightPaneProps {
   repoName?: string;
@@ -50,6 +62,17 @@ export function RightPane({
 }: RightPaneProps) {
   // Tab state survives changing selection
   const [activeTab, setActiveTab] = useState<"structure" | "explanation">("structure");
+
+  // Transitive walk state for selected file: "blastRadius" | "dependencyChain" | null
+  const [activeWalk, setActiveWalk] = useState<
+    "blastRadius" | "dependencyChain" | null
+  >(null);
+
+  // Insights panel state (starts collapsed per spec: "never as the first thing you see")
+  const [isInsightsOpen, setIsInsightsOpen] = useState(false);
+  const [openInsightKind, setOpenInsightKind] = useState<
+    "unimported" | "unusualFanIn" | "cycles" | "oversized" | null
+  >("unimported");
 
   // Map file path to ParsedFile
   const fileByPath = useMemo(() => {
@@ -83,6 +106,22 @@ export function RightPane({
       foldedNodes.find((n) => n.id === selectedId || n.folder === selectedId) ?? null
     );
   }, [selectedId, selectedFile, foldedNodes]);
+
+  // Transitive walk calculations (dynamically updates whenever selectedFile changes)
+  const blastRadiusItems = useMemo(() => {
+    if (!selectedFile) return [];
+    return transitiveWalk(selectedFile.path, edges, files, "dependents", 2);
+  }, [selectedFile, edges, files]);
+
+  const dependencyChainItems = useMemo(() => {
+    if (!selectedFile) return [];
+    return transitiveWalk(selectedFile.path, edges, files, "dependencies", 2);
+  }, [selectedFile, edges, files]);
+
+  // Insights calculation (pure fact extraction over edge and file lists)
+  const insights: InsightsResult = useMemo(() => {
+    return computeInsights(edges, files);
+  }, [edges, files]);
 
   // Dependencies (outgoing: files imported by selectedFile)
   const dependencies = useMemo(() => {
@@ -221,6 +260,218 @@ export function RightPane({
     );
   };
 
+  const renderInsightsPanel = () => {
+    const totalObservations =
+      insights.unimportedFiles.length +
+      insights.unusualFanInFiles.length +
+      insights.cycles.length +
+      insights.oversizedFiles.length;
+
+    return (
+      <div className="rounded border border-border bg-card overflow-hidden mt-2">
+        <button
+          type="button"
+          onClick={() => setIsInsightsOpen(!isInsightsOpen)}
+          className="flex w-full items-center justify-between p-2 text-left hover:bg-muted/40 transition-colors cursor-pointer select-none"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            {isInsightsOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            )}
+            <span className="font-mono text-xs font-semibold text-foreground">
+              Insights
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {totalObservations} findings
+          </span>
+        </button>
+
+        {isInsightsOpen && (
+          <div className="border-t border-border p-2 space-y-3 bg-muted/10">
+            {/* 1. Files nothing imports (Leads the list per spec) */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenInsightKind(
+                    openInsightKind === "unimported" ? null : "unimported"
+                  )
+                }
+                className="flex w-full items-center justify-between text-left cursor-pointer group"
+              >
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                  {INSIGHT_SENTENCES.unimported}
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                  {insights.unimportedFiles.length}
+                </span>
+              </button>
+
+              {openInsightKind === "unimported" && (
+                <div className="space-y-0.5 max-h-48 overflow-y-auto pt-1">
+                  {insights.unimportedFiles.length === 0 ? (
+                    <p className="text-[11px] font-mono text-muted-foreground italic py-0.5">
+                      None
+                    </p>
+                  ) : (
+                    insights.unimportedFiles.map((file) =>
+                      renderFileRow(file, `${file.lines}L`, "ins-unimported")
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Files an unusual number of things import */}
+            <div className="space-y-1 border-t border-border/40 pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenInsightKind(
+                    openInsightKind === "unusualFanIn" ? null : "unusualFanIn"
+                  )
+                }
+                className="flex w-full items-center justify-between text-left cursor-pointer group"
+              >
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                  {INSIGHT_SENTENCES.unusualFanIn}
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                  {insights.unusualFanInFiles.length}
+                </span>
+              </button>
+
+              {openInsightKind === "unusualFanIn" && (
+                <div className="space-y-0.5 max-h-48 overflow-y-auto pt-1">
+                  {insights.unusualFanInFiles.length === 0 ? (
+                    <p className="text-[11px] font-mono text-muted-foreground italic py-0.5">
+                      None
+                    </p>
+                  ) : (
+                    insights.unusualFanInFiles.map((file) =>
+                      renderFileRow(
+                        file,
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          ↓{file.fanIn}
+                        </span>,
+                        "ins-unusual"
+                      )
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 3. Import cycles */}
+            <div className="space-y-1 border-t border-border/40 pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenInsightKind(
+                    openInsightKind === "cycles" ? null : "cycles"
+                  )
+                }
+                className="flex w-full items-center justify-between text-left cursor-pointer group"
+              >
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                  {INSIGHT_SENTENCES.cycles}
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                  {insights.cycles.length}
+                </span>
+              </button>
+
+              {openInsightKind === "cycles" && (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pt-1">
+                  {insights.cycles.length === 0 ? (
+                    <p className="text-[11px] font-mono text-muted-foreground italic py-0.5">
+                      No cycles detected
+                    </p>
+                  ) : (
+                    insights.cycles.map((cycle, cIdx) => (
+                      <div
+                        key={cIdx}
+                        className="rounded border border-border/60 bg-background/60 p-1.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
+                          {cycle.files.map((f, fIdx) => (
+                            <React.Fragment key={`${f.path}-${fIdx}`}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onHoverId(null);
+                                  onSelectFile(f.path);
+                                }}
+                                onMouseEnter={() => onHoverId(f.path)}
+                                onMouseLeave={() => onHoverId(null)}
+                                className="text-foreground hover:text-blue-500 hover:underline cursor-pointer truncate max-w-[150px]"
+                                title={f.relativePath}
+                              >
+                                {f.name}
+                              </button>
+                              {fIdx < cycle.files.length - 1 && (
+                                <span className="text-muted-foreground font-bold">
+                                  →
+                                </span>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 4. Files that are simply too long */}
+            <div className="space-y-1 border-t border-border/40 pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenInsightKind(
+                    openInsightKind === "oversized" ? null : "oversized"
+                  )
+                }
+                className="flex w-full items-center justify-between text-left cursor-pointer group"
+              >
+                <span className="font-mono text-[11px] font-medium text-foreground group-hover:text-blue-500 transition-colors">
+                  {INSIGHT_SENTENCES.oversized}
+                </span>
+                <span className="font-mono text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                  {insights.oversizedFiles.length}
+                </span>
+              </button>
+
+              {openInsightKind === "oversized" && (
+                <div className="space-y-0.5 max-h-48 overflow-y-auto pt-1">
+                  {insights.oversizedFiles.length === 0 ? (
+                    <p className="text-[11px] font-mono text-muted-foreground italic py-0.5">
+                      None
+                    </p>
+                  ) : (
+                    insights.oversizedFiles.map((file) =>
+                      renderFileRow(
+                        file,
+                        <span className="font-semibold text-foreground font-mono">
+                          {file.lines}L
+                        </span>,
+                        "ins-oversized"
+                      )
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <aside className="flex h-full w-80 shrink-0 flex-col border-l border-border bg-zinc-50 dark:bg-zinc-900 select-none">
       {/* Top Header with Tabs & Deselect */}
@@ -258,8 +509,11 @@ export function RightPane({
               </span>
               <button
                 type="button"
-                onClick={onDeselect}
-                className="rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                onClick={() => {
+                  setActiveWalk(null);
+                  onDeselect();
+                }}
+                className="rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                 title="Deselect (return to repository summary)"
               >
                 <X className="h-3 w-3" />
@@ -363,6 +617,120 @@ export function RightPane({
                     </span>
                   </div>
                 </div>
+
+                {/* Graph Traversal Actions: Blast radius & Dependency chain */}
+                <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveWalk(
+                        activeWalk === "blastRadius" ? null : "blastRadius"
+                      );
+                    }}
+                    className={`font-mono text-xs px-2 py-1.5 rounded border transition-colors cursor-pointer text-left flex items-center justify-between ${
+                      activeWalk === "blastRadius"
+                        ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 font-medium"
+                        : "border-border bg-muted/30 hover:bg-muted/60 text-foreground"
+                    }`}
+                  >
+                    <span>Blast radius</span>
+                    <span className="text-[10px] opacity-75">
+                      ({blastRadiusItems.length})
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveWalk(
+                        activeWalk === "dependencyChain" ? null : "dependencyChain"
+                      );
+                    }}
+                    className={`font-mono text-xs px-2 py-1.5 rounded border transition-colors cursor-pointer text-left flex items-center justify-between ${
+                      activeWalk === "dependencyChain"
+                        ? "bg-amber-500/20 border-amber-500/50 text-amber-600 dark:text-amber-400 font-medium"
+                        : "border-border bg-muted/30 hover:bg-muted/60 text-foreground"
+                    }`}
+                  >
+                    <span>Dependency chain</span>
+                    <span className="text-[10px] opacity-75">
+                      ({dependencyChainItems.length})
+                    </span>
+                  </button>
+                </div>
+
+                {/* Active Transitive Walk Results (dynamically updates with selected file) */}
+                {activeWalk && (
+                  <div
+                    className={`space-y-1.5 rounded border p-2 ${
+                      activeWalk === "blastRadius"
+                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        : "border-amber-500/30 bg-amber-500/5"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between border-b border-border/60 pb-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {activeWalk === "blastRadius" ? (
+                          <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        ) : (
+                          <ArrowUpRight className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                        )}
+                        <span className="font-mono text-[11px] font-semibold text-foreground truncate">
+                          {activeWalk === "blastRadius"
+                            ? "Blast radius"
+                            : "Dependency chain"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {(activeWalk === "blastRadius"
+                            ? blastRadiusItems
+                            : dependencyChainItems
+                          ).length}{" "}
+                          files (2 lvls)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveWalk(null)}
+                          className="text-muted-foreground hover:text-foreground text-xs p-0.5 rounded cursor-pointer"
+                          title="Close walk"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {(activeWalk === "blastRadius"
+                      ? blastRadiusItems
+                      : dependencyChainItems
+                    ).length === 0 ? (
+                      <p className="text-[11px] font-mono text-muted-foreground italic py-1">
+                        None within 2 levels
+                      </p>
+                    ) : (
+                      <div className="space-y-0.5 max-h-52 overflow-y-auto">
+                        {(activeWalk === "blastRadius"
+                          ? blastRadiusItems
+                          : dependencyChainItems
+                        ).map((item) =>
+                          renderFileRow(
+                            item.file,
+                            <span
+                              className={`font-mono text-[10px] ${
+                                activeWalk === "blastRadius"
+                                  ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                                  : "text-amber-600 dark:text-amber-400 font-semibold"
+                              }`}
+                            >
+                              {item.depth === 1 ? "1 hop" : "2 hops"}
+                            </span>,
+                            `walk-${item.file.path}`
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Section: Dependencies (Outgoing) */}
                 <div className="space-y-1.5">
@@ -608,6 +976,9 @@ export function RightPane({
                 </div>
               </div>
             )}
+
+            {/* Insights panel (starts collapsed, fact-based observations) */}
+            {renderInsightsPanel()}
           </>
         )}
       </div>

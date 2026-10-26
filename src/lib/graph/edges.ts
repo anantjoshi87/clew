@@ -17,7 +17,7 @@ export function deriveGraphEdges(
   selectedId?: string | null
 ): GraphEdge[] {
   const result: GraphEdge[] = [];
-  const edgeKeyCounts = new Map<string, number>();
+  const edgeByKey = new Map<string, GraphEdge>();
 
   for (const raw of rawEdges) {
     if (!raw.isResolved || !raw.targetFile) continue;
@@ -85,15 +85,10 @@ export function deriveGraphEdges(
     let targetHandle: string | undefined;
 
     if (sourceNodeId === targetNodeId) {
-      if (raw.targetFile === selectedId) {
-        // Incoming dependency to selected file: connect on left handles
-        sourceHandle = `intra-source-${raw.sourceFile}`;
-        targetHandle = `target-${raw.targetFile}`;
-      } else {
-        // Outgoing dependency from selected file: connect on right handles
-        sourceHandle = `source-${raw.sourceFile}`;
-        targetHandle = `intra-target-${raw.targetFile}`;
-      }
+      // Intra-folder dependencies always connect on right handles so they bow
+      // cleanly into the right margin and never collide with external incoming edges on the left
+      sourceHandle = `source-${raw.sourceFile}`;
+      targetHandle = `intra-target-${raw.targetFile}`;
     } else {
       if (isSourceOpen) {
         const sourceVisibleFiles = visibleFilesByFolder?.get(sourceNodeId);
@@ -112,11 +107,10 @@ export function deriveGraphEdges(
 
     // Dedup key
     const edgeKey = `${sourceNodeId}:${sourceHandle ?? "node"}->${targetNodeId}:${targetHandle ?? "node"}`;
-    const currentCount = edgeKeyCounts.get(edgeKey) ?? 0;
-    edgeKeyCounts.set(edgeKey, currentCount + 1);
+    const existing = edgeByKey.get(edgeKey);
 
-    if (currentCount === 0) {
-      result.push({
+    if (!existing) {
+      const edge: GraphEdge = {
         id: edgeKey,
         sourceNodeId,
         targetNodeId,
@@ -124,13 +118,27 @@ export function deriveGraphEdges(
         targetHandle,
         sourceFile: raw.sourceFile,
         targetFile: raw.targetFile,
-      });
+        sourceFiles: [raw.sourceFile],
+        targetFiles: [raw.targetFile],
+        count: 1,
+      };
+      edgeByKey.set(edgeKey, edge);
+      result.push(edge);
+    } else {
+      existing.count = (existing.count ?? 1) + 1;
+      if (!existing.sourceFiles) {
+        existing.sourceFiles = [existing.sourceFile];
+      }
+      if (!existing.sourceFiles.includes(raw.sourceFile)) {
+        existing.sourceFiles.push(raw.sourceFile);
+      }
+      if (!existing.targetFiles) {
+        existing.targetFiles = [existing.targetFile];
+      }
+      if (!existing.targetFiles.includes(raw.targetFile)) {
+        existing.targetFiles.push(raw.targetFile);
+      }
     }
-  }
-
-  // Assign multiplicity counts
-  for (const edge of result) {
-    edge.count = edgeKeyCounts.get(edge.id) ?? 1;
   }
 
   return result;
