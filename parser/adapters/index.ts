@@ -16,18 +16,21 @@ import * as path from "node:path";
 import type { FrameworkAdapter, FrameworkDetectionContext } from "./types";
 import { nextjsAdapter } from "./nextjs";
 import { nestjsAdapter } from "./nestjs";
+import { expressAdapter } from "./express";
 import { reactAdapter } from "./react";
 import { nullAdapter } from "./null";
 
 export * from "./types";
 export { nextjsAdapter } from "./nextjs";
 export { nestjsAdapter } from "./nestjs";
+export { expressAdapter } from "./express";
 export { reactAdapter } from "./react";
 export { nullAdapter } from "./null";
 
 export const ADAPTER_CHAIN: readonly FrameworkAdapter[] = [
   nextjsAdapter,
   nestjsAdapter,
+  expressAdapter,
   reactAdapter,
   nullAdapter,
 ];

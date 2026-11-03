@@ -5,7 +5,7 @@
  * to any code that consumes the output file.
  */
 
-export type EdgeKind = "import" | "reexport" | "dynamic";
+export type EdgeKind = "import" | "reexport" | "dynamic" | "require";
 
 export interface ParsedEdge {
   /** Absolute path of the file that contains the import statement. */
@@ -44,6 +44,8 @@ export interface ParsedFile {
   fanOut: number;
   /** Role assigned by the framework adapter, e.g. "page", "controller", "service". */
   role?: string;
+  /** Exported names from the module (ES named exports or CommonJS exports). */
+  exports?: string[];
 }
 
 export interface ParsedRoute {

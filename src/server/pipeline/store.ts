@@ -597,7 +597,7 @@ export async function loadStoredAnalysis(
       sourceFile,
       targetFile,
       importSpecifier: row.import_path,
-      kind: row.kind as "import" | "reexport" | "dynamic",
+      kind: row.kind as "import" | "reexport" | "dynamic" | "require",
       isResolved: row.is_resolved,
       unresolvedReason: row.unresolved_reason ?? undefined,
     };

@@ -18,6 +18,7 @@ import { walkRepository, countLines, hashFile } from "./walk";
 import { resolveSpecifier, getAliasesForFile } from "./resolve";
 import { computeFanCounts } from "./graph";
 import { detectAdapter } from "./adapter";
+import { isLocalRequire, extractModuleExports } from "./commonjs";
 import type { FrameworkAdapter } from "./adapter";
 import type {
   ParsedFile,
@@ -35,6 +36,7 @@ import type {
  *  - Static import declarations:    import x from "..."
  *  - Static re-export declarations: export { x } from "..."  /  export * from "..."
  *  - Dynamic imports with a literal string argument: import("...")
+ *  - CommonJS require calls with a literal string argument: require("...")
  *
  * Everything else is left for later phases.
  */
@@ -96,19 +98,43 @@ function extractEdges(
     }
   }
 
-  // Dynamic imports: import("...") — only literal string arguments.
+  // Dynamic imports: import("...") and CommonJS require: require("...")
   sourceFile.forEachDescendant((node) => {
     if (node.getKind() !== SyntaxKind.CallExpression) return;
     const call = node.asKindOrThrow(SyntaxKind.CallExpression);
-    if (call.getExpression().getKind() !== SyntaxKind.ImportKeyword) return;
-    const args = call.getArguments();
-    if (args.length === 0) return;
-    const first = args[0];
-    if (first.getKind() === SyntaxKind.StringLiteral) {
-      addEdge((first as StringLiteral).getLiteralValue(), "dynamic");
+    const expr = call.getExpression();
+
+    // Dynamic imports: import("...") — only literal string arguments.
+    if (expr.getKind() === SyntaxKind.ImportKeyword) {
+      const args = call.getArguments();
+      if (args.length === 0) return;
+      const first = args[0];
+      if (
+        first.getKind() === SyntaxKind.StringLiteral ||
+        first.getKind() === SyntaxKind.NoSubstitutionTemplateLiteral
+      ) {
+        addEdge((first as StringLiteral).getLiteralValue(), "dynamic");
+      }
+      return;
     }
-    // Non-literal dynamic imports (import(variable)) are silently skipped —
-    // they cannot be resolved statically and the spec says don't guess.
+
+    // CommonJS require: require("...") — only literal string arguments.
+    if (
+      expr.getKind() === SyntaxKind.Identifier &&
+      expr.getText() === "require"
+    ) {
+      if (isLocalRequire(expr, sourceFile)) return;
+      const args = call.getArguments();
+      if (args.length === 0) return;
+      const first = args[0];
+      if (
+        first.getKind() === SyntaxKind.StringLiteral ||
+        first.getKind() === SyntaxKind.NoSubstitutionTemplateLiteral
+      ) {
+        addEdge((first as StringLiteral).getLiteralValue(), "require");
+      }
+      return;
+    }
   });
 
   return edges;
@@ -208,6 +234,7 @@ export async function parse(
     compilerOptions: {
       noEmit: true,
       experimentalDecorators: true,
+      allowJs: true,
       // Suppress all diagnostics; we're not type-checking, just reading imports.
       noUnusedLocals: false,
       noUnusedParameters: false,
@@ -250,6 +277,11 @@ export async function parse(
       fanIn: 0,
       fanOut: 0,
     };
+
+    const exp = extractModuleExports(sourceFile);
+    if (exp.length > 0) {
+      file.exports = exp;
+    }
 
     file = adapter.enrichFile(file, sourceFile);
     files.push(file);
