@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+node_modules/
+apps/*/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -15,10 +17,13 @@
 
 # next.js
 /.next/
+.next/
+apps/*/.next/
 /out/
 
 # production
 /build
+apps/*/dist/
 
 # misc
 .DS_Store
@@ -32,6 +37,13 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+apps/*/.env.local
+apps/*/.env
+apps/agent/.venv/
+apps/agent/__pycache__/
+apps/agent/*.pyc
+apps/agent/.env
+apps/agent/.env.local
 
 # vercel
 .vercel

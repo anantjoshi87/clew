@@ -121,9 +121,7 @@ like an improvement. The reason matters more than the refusal.
 - **Approximate routes.** If a route's method and full path can't both be
   recovered from the syntax, show nothing. A wrong route is the same failure as
   an invented edge.
-- **Queues, containers, workers.** One deployable application. If a repository
-  is too large to parse in a request, that is a limit to state honestly, not an
-  architecture to build around.
+- **Queues and heavy worker pipelines.** The parsing pipeline remains direct per request without background queue infrastructure. However, the AI reasoning agent is decoupled into a lightweight Python/FastAPI microservice (apps/agent) to leverage native LangGraph and Pydantic capabilities without serverless timeout constraints. The two services communicate over authenticated HTTP.
 - **Languages beyond TypeScript and JavaScript.** Not because it's hard, but
   because getting one language genuinely right is the entire proposition.
 
