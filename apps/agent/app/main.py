@@ -1,0 +1,140 @@
+"""FastAPI service entry point for Clew Agent.
+
+Exposes authenticated endpoints for code explanation, classification,
+service status reporting, and chat.
+"""
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from .api.chat import stream_chat_response
+from .api.explain import (
+    classify_file_traced,
+    explain_file_traced,
+    explain_folder_traced,
+)
+from .auth import AuthenticatedUser, verify_session
+from .core.config import PINNED_MODEL, is_tracing_configured
+from .schema.explain import (
+    ChatRequest,
+    ClassifyRequest,
+    ClassifyResponse,
+    ExplainRequest,
+    ExplainResponse,
+    StatusResponse,
+)
+from .supabase_client import get_supabase_client
+
+app = FastAPI(title="Clew Agent")
+
+# Allow requests from the web frontend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+)
+
+
+@app.get("/health", response_model=StatusResponse)
+@app.get("/api/status", response_model=StatusResponse)
+async def status() -> StatusResponse:
+    """Expose service health, pinned model, and tracing configuration status."""
+    return StatusResponse(
+        status="ok",
+        model=PINNED_MODEL,
+        tracing_active=is_tracing_configured(),
+    )
+
+
+@app.post("/api/explain", response_model=ExplainResponse)
+def explain(
+    payload: ExplainRequest,
+    user: AuthenticatedUser = Depends(verify_session),
+) -> ExplainResponse:
+    """Explain a file or folded folder.
+
+    The cache read happens strictly inside the traced call.
+    Rejects requests without a valid organization session token.
+    Uses the user-scoped Supabase client with public anon key for RLS enforcement.
+    """
+    sb_client = get_supabase_client(user)
+
+    if payload.type == "folder":
+        folder_path = payload.folder_path or payload.file_path or "(root)"
+        res = explain_folder_traced(
+            analysis_id=payload.analysis_id,
+            folder_path=folder_path,
+            content_hash=payload.content_hash,
+            files=payload.files,
+            incoming_dependencies=payload.incoming_dependencies,
+            outgoing_dependencies=payload.outgoing_dependencies,
+            organization_id=user.org_id,
+            supabase_client=sb_client,
+            bypass_cache=payload.bypass_cache,
+        )
+    else:
+        file_path = payload.file_path or payload.folder_path or "file"
+        res = explain_file_traced(
+            analysis_id=payload.analysis_id,
+            file_path=file_path,
+            content_hash=payload.content_hash,
+            lines=payload.lines,
+            role=payload.role,
+            dependencies=payload.dependencies,
+            dependents=payload.dependents,
+            file_id=payload.file_id,
+            organization_id=user.org_id,
+            supabase_client=sb_client,
+            bypass_cache=payload.bypass_cache,
+        )
+
+    return ExplainResponse(
+        content=res["content"],
+        cached=res["cached"],
+        model=res["model"],
+        hash=res["hash"],
+        tracing_active=is_tracing_configured(),
+    )
+
+
+@app.post("/api/classify", response_model=ClassifyResponse)
+def classify(
+    payload: ClassifyRequest,
+    user: AuthenticatedUser = Depends(verify_session),
+) -> ClassifyResponse:
+    """Classify a file no adapter matched into an allowed non-structural role.
+
+    Requires incoming valid organization session token.
+    """
+    _ = user
+    role = classify_file_traced(
+        file_path=payload.file_path,
+        lines=payload.lines,
+        imports=payload.imports,
+        imported_by=payload.imported_by,
+    )
+    return ClassifyResponse(
+        role=role,
+        model=PINNED_MODEL,
+        tracing_active=is_tracing_configured(),
+    )
+
+
+@app.post("/api/chat")
+async def chat(
+    payload: ChatRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(verify_session),
+) -> StreamingResponse:
+    """Authenticated chat endpoint.
+
+    Protected with unified auth dependency and passes user-scoped Supabase client.
+    """
+    sb_client = get_supabase_client(user)
+    request.state.user = user
+    request.state.supabase_access_token = user.token
+    request.state.supabase_client = sb_client
+    return await stream_chat_response(payload, user=user, supabase_client=sb_client)

@@ -9,13 +9,11 @@ rules themselves.
 
 ## Stack
 
-Next.js 16 App Router, React 19, TypeScript strict. ts-morph for parsing. React
-Flow and dagre for the map. Clerk for sign-in and organizations. Supabase for
-Postgres, row-level security and realtime. LangChain and LangGraph through one
-wrapped client, traced with LangSmith. Tailwind v4. npm.
+Polyglot monorepo:
+- `apps/web`: Next.js 16 App Router, React 19, TypeScript strict. ts-morph for parsing. React Flow and dagre for the map. Clerk for sign-in and organizations. Supabase for Postgres, row-level security and realtime. Tailwind v4. Managed via npm workspaces.
+- `apps/agent`: Python >= 3.11, FastAPI, Pydantic v2. LangChain and LangGraph for the query agent, traced with LangSmith. Managed via `uv` (or pip/venv).
 
-Next.js 16 changed a lot. If you're not certain about an API, read the docs
-inside the installed package rather than going from memory.
+Next.js 16 changed a lot. If you're not certain about an API, read the docs inside the installed package rather than going from memory.
 
 ## How we work
 
@@ -72,6 +70,10 @@ hour later.
 
 You pick the file structure. These are about behaviour.
 
+- **Two isolated services, one monorepo.** `apps/web` handles ingestion, parsing, database persistence, and UI. `apps/agent` handles LLM reasoning and question answering.
+- **npm manages `apps/web` only.** Root `package.json` workspaces must declare `["apps/web"]`, never `["apps/*"]` (npm must not touch `apps/agent`).
+- **Communication is authenticated HTTP.** `apps/web` calls `apps/agent` via `POST /api/chat`, forwarding the Clerk Supabase JWT in the `Authorization` header. The agent accesses Supabase using that token so RLS remains enforced.
+- **No code sharing between apps.** Neither service may import files across the `apps/web` and `apps/agent` boundary.
 - **The parsing code can't import Next, React or the database client.** Path in,
   data out, runnable from a plain script.
 - **No framework checks inside the parser.** That knowledge lives in an adapter.
@@ -79,12 +81,11 @@ You pick the file structure. These are about behaviour.
 - **Database access happens in server code**, not inside components.
 - **Who may read a row is decided by a policy**, never by application code. If a
   query needs a `where` clause to return the right rows, the policy is wrong.
-- **One place constructs the AI client.** Anywhere else silently skips tracing.
+- **One place constructs the AI client.** In `apps/agent`, initialize the model and LangGraph graph in one dedicated module. Anywhere else silently skips tracing.
 
 ## Conventions
 
-Strict TypeScript, no `any`. If a type is genuinely awkward, tell me rather than
-casting.
+Strict TypeScript in `apps/web`, no `any`. Strict Pydantic and type hints in `apps/agent`. If a type is genuinely awkward, tell me rather than casting.
 
 Comment the decisions, not the syntax.
 
@@ -120,3 +121,4 @@ Breaking one of these is worse than not finishing.
   loudly.
 - **Don't read from the database on a loop.** Name your columns, limit list
   reads, subscribe instead of polling.
+  

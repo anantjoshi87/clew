@@ -1,0 +1,143 @@
+"""Unified authentication dependency for Clew Agent.
+
+Extracts and validates the Clerk Supabase JWT Bearer token against SUPABASE_JWT_SECRET.
+Enforces full signature and expiration verification, and validates organization context.
+"""
+
+import base64
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from dotenv import load_dotenv
+import jwt
+from jwt import PyJWKClient
+from fastapi import Header, HTTPException
+
+# Load environment configuration
+load_dotenv(Path(__file__).resolve().parents[1] / ".env.local", override=True)
+load_dotenv(Path(__file__).resolve().parents[2] / "web" / ".env.local", override=True)
+
+
+@dataclass
+class AuthenticatedUser:
+    token: str
+    org_id: str
+    user_id: str | None = None
+
+
+def _decode_and_verify_token(clean_token: str, supabase_jwt_secret: str) -> dict:
+    """Verify JWT using Clerk template configured algorithm (HS256 or RS256 JWKS)."""
+    try:
+        header = jwt.get_unverified_header(clean_token)
+    except Exception as err:
+        print(f"[auth] Failed to parse JWT header: {err}")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired session token",
+        ) from err
+
+    alg = header.get("alg", "HS256")
+    last_error: Exception | None = None
+
+    if alg == "RS256":
+        # Clerk instance JWKS verification
+        try:
+            unverified = jwt.decode(clean_token, options={"verify_signature": False})
+            iss = unverified.get("iss", "").rstrip("/")
+            if iss:
+                jwks_url = f"{iss}/.well-known/jwks.json"
+                jwks_client = PyJWKClient(jwks_url)
+                signing_key = jwks_client.get_signing_key_from_jwt(clean_token)
+                return jwt.decode(
+                    clean_token,
+                    signing_key.key,
+                    algorithms=["RS256"],
+                    options={"verify_signature": True, "verify_exp": True, "verify_aud": False},
+                )
+        except Exception as err:
+            last_error = err
+            print(f"[auth] RS256 JWKS verification failed: {err}")
+
+    elif alg == "HS256":
+        candidates: list[str | bytes] = [supabase_jwt_secret]
+        try:
+            decoded_bytes = base64.b64decode(supabase_jwt_secret)
+            if len(decoded_bytes) in (32, 64):
+                candidates.append(decoded_bytes)
+        except Exception:
+            pass
+
+        for secret_candidate in candidates:
+            try:
+                return jwt.decode(
+                    clean_token,
+                    secret_candidate,
+                    algorithms=["HS256"],
+                    audience="authenticated",
+                    options={"verify_signature": True, "verify_exp": True},
+                )
+            except (jwt.InvalidAudienceError, jwt.MissingRequiredClaimError):
+                try:
+                    return jwt.decode(
+                        clean_token,
+                        secret_candidate,
+                        algorithms=["HS256"],
+                        options={"verify_signature": True, "verify_exp": True, "verify_aud": False},
+                    )
+                except jwt.PyJWTError as err:
+                    last_error = err
+            except jwt.PyJWTError as err:
+                last_error = err
+
+    print(f"[auth] JWT verification failed (alg={alg}): {last_error}")
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid or expired session token",
+    ) from last_error
+
+
+def verify_session(authorization: str | None = Header(None)) -> AuthenticatedUser:
+    """Verify session token and organization claim.
+
+    Rejects missing or invalid Authorization header with HTTP 401.
+    Rejects invalid or expired signatures with HTTP 401.
+    Rejects missing organization claim with HTTP 401.
+    """
+    if not authorization:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: Authorization header is required.",
+        )
+
+    scheme, separator, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not separator or not token.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: A valid Bearer token is required.",
+        )
+
+    clean_token = token.strip()
+    supabase_jwt_secret = os.getenv("SUPABASE_JWT_SECRET", "")
+    if not supabase_jwt_secret:
+        raise HTTPException(
+            status_code=500,
+            detail="Server configuration error: SUPABASE_JWT_SECRET is not configured.",
+        )
+
+    payload = _decode_and_verify_token(clean_token, supabase_jwt_secret)
+
+    org_id = payload.get("org_id")
+    if not org_id and isinstance(payload.get("o"), dict):
+        org_id = payload["o"].get("id")
+
+    if not org_id:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: Token missing organization claim",
+        )
+
+    return AuthenticatedUser(
+        token=clean_token,
+        org_id=str(org_id),
+        user_id=payload.get("sub"),
+    )
