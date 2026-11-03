@@ -42,6 +42,19 @@ export interface ParsedFile {
   fanIn: number;
   /** How many files this file imports (computed after dedup, resolved only). */
   fanOut: number;
+  /** Role assigned by the framework adapter, e.g. "page", "controller", "service". */
+  role?: string;
+}
+
+export interface ParsedRoute {
+  /** Relative path of the file defining this route. */
+  sourceFile: string;
+  /** Complete URL pattern, e.g. "/cats/:id" or "/api/users/[id]". */
+  path: string;
+  /** HTTP method in uppercase, e.g. "GET", "POST", "ALL". */
+  method: string;
+  /** Line number where route handler is declared (1-indexed). */
+  line?: number;
 }
 
 export type SkipReason =
@@ -79,8 +92,12 @@ export interface ParseResult {
   root: string;
   /** ISO 8601 timestamp of when this run completed. */
   parsedAt: string;
+  /** Detected framework name if an adapter matched, e.g. "Next.js", "NestJS", "React". */
+  framework?: string;
   files: ParsedFile[];
   edges: ParsedEdge[];
+  /** Routes extracted by framework adapters with exact methods and patterns. */
+  routes?: ParsedRoute[];
   skipped: SkippedFile[];
   coverage: CoverageSummary;
 }

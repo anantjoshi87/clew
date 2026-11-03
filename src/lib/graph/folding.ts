@@ -158,6 +158,9 @@ export function computeFoldedNodes(
   for (const [folder, folderFiles] of folded.entries()) {
     for (const f of folderFiles) {
       fileToNodeId.set(f.path, folder);
+      fileToNodeId.set(f.relativePath, folder);
+      fileToNodeId.set(f.path.replace(/^\/+/g, ""), folder);
+      fileToNodeId.set(f.relativePath.replace(/^\/+/g, ""), folder);
     }
   }
 
@@ -168,8 +171,12 @@ export function computeFoldedNodes(
 
   for (const edge of rawEdges) {
     if (!edge.isResolved || !edge.targetFile) continue;
-    const sNode = fileToNodeId.get(edge.sourceFile);
-    const tNode = fileToNodeId.get(edge.targetFile);
+    const sNode =
+      fileToNodeId.get(edge.sourceFile) ??
+      fileToNodeId.get(edge.sourceFile.replace(/^\/+/g, ""));
+    const tNode =
+      fileToNodeId.get(edge.targetFile) ??
+      fileToNodeId.get(edge.targetFile.replace(/^\/+/g, ""));
     if (sNode && tNode) {
       if (sNode !== tNode) {
         fanOutMap.set(sNode, (fanOutMap.get(sNode) ?? 0) + 1);

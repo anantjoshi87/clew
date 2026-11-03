@@ -57,7 +57,7 @@ export function parseGitHubUrl(input: string): RepoCoordinates {
   }
 
   throw new Error(
-    `Invalid GitHub repository URL: "${input}". Expected format: https://github.com/owner/repo or owner/repo`
+    `Invalid GitHub repository URL: "${input}". Expected format: https://github.com/owner/repo or owner/repo`,
   );
 }
 
@@ -67,65 +67,63 @@ export function parseGitHubUrl(input: string): RepoCoordinates {
  */
 export async function fetchRepoMetadata(
   owner: string,
-  repo: string
+  repo: string,
 ): Promise<RepoMetadata> {
-  const repoApiUrl = `https://api.github.com/repos/${owner}/${repo}`;
-  const repoRes = await fetch(repoApiUrl, {
-    headers: {
-      "User-Agent": "clew-app",
-      Accept: "application/vnd.github.v3+json",
-    },
-    signal: AbortSignal.timeout(GITHUB_API_TIMEOUT_MS),
-  });
+  const headers: HeadersInit = {
+    "User-Agent": "clew-app",
+    Accept: "application/vnd.github+json",
+    // Add GitHub Token if available to avoid 60 req/hr rate limits:
+    ...(process.env.GITHUB_TOKEN && {
+      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+    }),
+  };
+
+  const signal = AbortSignal.timeout(GITHUB_API_TIMEOUT_MS);
+
+  // Fire both requests concurrently
+  const [repoRes, commitsRes] = await Promise.all([
+    fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers, signal }),
+    fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=1`, {
+      headers,
+      signal,
+    }),
+  ]);
 
   if (repoRes.status === 404) {
-    throw new Error(`Repository "${owner}/${repo}" was not found or is private.`);
+    throw new Error(`Repository "${owner}/${repo}" not found or is private.`);
   }
 
   if (!repoRes.ok) {
     throw new Error(
-      `GitHub API error (${repoRes.status}): ${repoRes.statusText}`
+      `GitHub repo error (${repoRes.status}): ${repoRes.statusText}`,
     );
   }
 
-  const repoData = (await repoRes.json()) as {
-    full_name?: string;
-    default_branch?: string;
-    description?: string | null;
-  };
-
-  const defaultBranch = repoData.default_branch || "main";
-  const fullName = repoData.full_name || `${owner}/${repo}`;
-  const description = repoData.description ?? null;
-
-  // Retrieve commit SHA for default branch
-  const commitApiUrl = `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(defaultBranch)}`;
-  const commitRes = await fetch(commitApiUrl, {
-    headers: {
-      "User-Agent": "clew-app",
-      Accept: "application/vnd.github.v3+json",
-    },
-    signal: AbortSignal.timeout(GITHUB_API_TIMEOUT_MS),
-  });
-
-  if (!commitRes.ok) {
+  if (!commitsRes.ok) {
     throw new Error(
-      `Failed to resolve commit for branch "${defaultBranch}" (${commitRes.status}): ${commitRes.statusText}`
+      `GitHub commits error (${commitsRes.status}): ${commitsRes.statusText}`,
     );
   }
 
-  const commitData = (await commitRes.json()) as { sha?: string };
-  if (!commitData.sha) {
-    throw new Error(
-      `Could not determine commit SHA for repository "${owner}/${repo}"`
-    );
+  const [repoData, commitsData] = await Promise.all([
+    repoRes.json() as Promise<{
+      full_name?: string;
+      default_branch?: string;
+      description?: string | null;
+    }>,
+    commitsRes.json() as Promise<Array<{ sha: string }>>,
+  ]);
+
+  const latestCommit = commitsData[0]?.sha;
+  if (!latestCommit) {
+    throw new Error(`Could not determine commit SHA for "${owner}/${repo}"`);
   }
 
   return {
-    fullName,
-    defaultBranch,
-    description,
-    commitSha: commitData.sha,
+    fullName: repoData.full_name || `${owner}/${repo}`,
+    defaultBranch: repoData.default_branch || "main",
+    description: repoData.description ?? null,
+    commitSha: latestCommit,
   };
 }
 
@@ -136,10 +134,10 @@ export async function fetchRepoMetadata(
 export async function fetchAndExtractRepo(
   owner: string,
   repo: string,
-  commitSha: string
+  commitSha: string,
 ): Promise<{ extractDir: string; cleanup: () => Promise<void> }> {
   const extractDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), `clew-${owner}-${repo}-`)
+    path.join(os.tmpdir(), `clew-${owner}-${repo}-`),
   );
 
   const cleanup = async () => {
@@ -162,7 +160,7 @@ export async function fetchAndExtractRepo(
 
     if (!res.ok || !res.body) {
       throw new Error(
-        `Failed to download repository archive (${res.status}): ${res.statusText}`
+        `Failed to download repository archive (${res.status}): ${res.statusText}`,
       );
     }
 
@@ -171,7 +169,7 @@ export async function fetchAndExtractRepo(
       ["-xz", "-C", extractDir, "--strip-components=1"],
       {
         stdio: ["pipe", "pipe", "pipe"],
-      }
+      },
     );
 
     let stderr = "";
@@ -181,7 +179,7 @@ export async function fetchAndExtractRepo(
 
     // Stream body to tar process using awaited pipeline coordinated with tar process exit
     const nodeStream = Readable.fromWeb(
-      res.body as import("node:stream/web").ReadableStream
+      res.body as import("node:stream/web").ReadableStream,
     );
 
     let tarProcClosed = false;
@@ -193,8 +191,8 @@ export async function fetchAndExtractRepo(
         } else {
           reject(
             new Error(
-              `Archive extraction failed with exit code ${code}: ${stderr.trim()}`
-            )
+              `Archive extraction failed with exit code ${code}: ${stderr.trim()}`,
+            ),
           );
         }
       });
@@ -205,10 +203,7 @@ export async function fetchAndExtractRepo(
     });
 
     try {
-      await Promise.all([
-        pipeline(nodeStream, tarProc.stdin),
-        tarExitPromise,
-      ]);
+      await Promise.all([pipeline(nodeStream, tarProc.stdin), tarExitPromise]);
     } catch (err) {
       if (!tarProcClosed) {
         tarProc.kill();

@@ -15,13 +15,14 @@ import * as fs from "node:fs";
 import { Project, SyntaxKind, StringLiteral } from "ts-morph";
 
 import { walkRepository, countLines, hashFile } from "./walk";
-import { resolveSpecifier, parseTsConfigPaths } from "./resolve";
+import { resolveSpecifier, getAliasesForFile } from "./resolve";
 import { computeFanCounts } from "./graph";
-import { nullAdapter } from "./adapter";
+import { detectAdapter } from "./adapter";
 import type { FrameworkAdapter } from "./adapter";
 import type {
   ParsedFile,
   ParsedEdge,
+  ParsedRoute,
   ParseResult,
   EdgeKind,
   CoverageSummary,
@@ -165,24 +166,35 @@ function deduplicateEdges(edges: ParsedEdge[]): ParsedEdge[] {
   });
 }
 
+export interface ParseProgress {
+  parsedFiles: number;
+  totalFiles: number;
+  resolvedEdges: number;
+  totalEdges: number;
+}
+
 export interface ParseOptions {
   adapter?: FrameworkAdapter;
+  onProgress?: (progress: ParseProgress) => void | Promise<void>;
 }
 
 /**
  * Parse a repository.
  *
  * @param root     Absolute path to the repository root.
- * @param options  Optional: provide an adapter for framework enrichment.
+ * @param options  Optional: provide an adapter for framework enrichment and onProgress callback.
  */
-export function parse(root: string, options: ParseOptions = {}): ParseResult {
-  const adapter = options.adapter ?? nullAdapter;
-  const aliases = parseTsConfigPaths(root);
-
+export async function parse(
+  root: string,
+  options: ParseOptions = {}
+): Promise<ParseResult> {
   // 1. Walk the repository and identify source files.
   const { sourcePaths, skipped } = walkRepository(root);
 
-  // 2. Create a ts-morph project.  We use addSourceFilesFromTsConfig only
+  // 2. Select the framework adapter (auto-detect if not explicitly provided).
+  const adapter = options.adapter ?? detectAdapter(root, sourcePaths);
+
+  // 3. Create a ts-morph project. We use addSourceFilesFromTsConfig only
   //    if a tsconfig is present — otherwise we add files individually.
   //    We always use skipAddingFilesFromTsConfig so we control exactly which
   //    files are parsed.
@@ -195,17 +207,21 @@ export function parse(root: string, options: ParseOptions = {}): ParseResult {
     // Don't emit — we're only reading.
     compilerOptions: {
       noEmit: true,
+      experimentalDecorators: true,
       // Suppress all diagnostics; we're not type-checking, just reading imports.
       noUnusedLocals: false,
       noUnusedParameters: false,
     },
   });
 
-  // 3. Parse each source file.
+  // 4. Parse each source file.
   const files: ParsedFile[] = [];
   const allEdges: ParsedEdge[] = [];
+  const allRoutes: ParsedRoute[] = [];
 
-  for (const abs of sourcePaths) {
+  let resolvedEdgesCount = 0;
+  for (let i = 0; i < sourcePaths.length; i++) {
+    const abs = sourcePaths[i];
     let sourceFile: import("ts-morph").SourceFile;
     try {
       sourceFile = project.addSourceFileAtPath(abs);
@@ -235,26 +251,51 @@ export function parse(root: string, options: ParseOptions = {}): ParseResult {
       fanOut: 0,
     };
 
-    file = adapter.enrichFile(file);
+    file = adapter.enrichFile(file, sourceFile);
     files.push(file);
 
-    // Extract edges for this file.
+    // Extract exact routes for this file
+    const fileRoutes = adapter.extractRoutes(file, sourceFile);
+    if (fileRoutes.length > 0) {
+      allRoutes.push(...fileRoutes);
+    }
+
+    // Extract edges for this file using directory-aware aliases.
+    const aliases = getAliasesForFile(abs, root);
     const edges = extractEdges(sourceFile, abs, root, aliases);
+    for (const e of edges) {
+      if (e.isResolved) resolvedEdgesCount++;
+    }
     allEdges.push(...edges);
+
+    // Report live progress periodically (every 100 files or on the final file)
+    if (
+      options.onProgress &&
+      ((i + 1) % 100 === 0 || i === sourcePaths.length - 1)
+    ) {
+      await options.onProgress({
+        parsedFiles: i + 1,
+        totalFiles: sourcePaths.length,
+        resolvedEdges: resolvedEdgesCount,
+        totalEdges: allEdges.length,
+      });
+    }
   }
 
-  // 4. Deduplicate edges, then compute fan-in/fan-out.
+  // 5. Deduplicate edges, then compute fan-in/fan-out.
   const uniqueEdges = deduplicateEdges(allEdges);
   const filesWithCounts = computeFanCounts(files, uniqueEdges);
 
-  // 5. Build the coverage summary.
+  // 6. Build the coverage summary.
   const coverage = buildCoverage(allEdges);
 
   return {
     root,
     parsedAt: new Date().toISOString(),
+    framework: adapter.name,
     files: filesWithCounts,
     edges: uniqueEdges,
+    routes: allRoutes,
     skipped,
     coverage,
   };

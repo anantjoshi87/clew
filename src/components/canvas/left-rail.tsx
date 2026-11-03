@@ -22,27 +22,24 @@ export function LeftRail({
   onSelectCategory,
 }: LeftRailProps) {
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-zinc-50 dark:bg-zinc-900 select-none">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-zinc-100/50 dark:bg-zinc-900/80 px-3">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          Categories
+    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-zinc-50 dark:bg-zinc-950 select-none">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 bg-zinc-100/40 dark:bg-zinc-900/40 px-3">
+        <span className="text-xs text-muted-foreground font-mono">
+          Categories · {totalFiles} files
         </span>
-        <div className="flex items-center gap-1.5 font-mono text-[11px]">
-          {selectedCategory && (
-            <button
-              type="button"
-              onClick={() => onSelectCategory?.(null)}
-              className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              title="Clear category filter"
-            >
-              clear
-            </button>
-          )}
-          <span className="text-muted-foreground">{totalFiles} files</span>
-        </div>
+        {selectedCategory && (
+          <button
+            type="button"
+            onClick={() => onSelectCategory?.(null)}
+            className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-mono"
+            title="Clear category filter"
+          >
+            clear
+          </button>
+        )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2">
+      <div className="flex-1 overflow-y-auto p-1.5">
         <div className="space-y-0.5">
           {categories.map((category) => {
             const isSelected = selectedCategory === category.id;
@@ -62,12 +59,14 @@ export function LeftRail({
                     onSelectCategory?.(isSelected ? null : category.id);
                   }
                 }}
-                className={`flex items-center gap-2 rounded px-2 py-1.5 text-xs cursor-pointer transition-colors ${
+                className={`flex items-center justify-between gap-2 rounded px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
                   isSelected
-                    ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 font-semibold ring-1 ring-inset ring-blue-500/30"
+                    ? "bg-blue-600/15 text-blue-400 font-medium ring-1 ring-inset ring-blue-500/30"
                     : isAnySelected
-                      ? "text-muted-foreground opacity-60 hover:opacity-100 hover:bg-muted/40"
-                      : "text-foreground hover:bg-muted/50"
+                      ? "text-muted-foreground/60 hover:text-foreground hover:bg-muted/30"
+                      : category.count === 0
+                        ? "text-muted-foreground/50 hover:text-foreground hover:bg-muted/20"
+                        : "text-zinc-300 hover:bg-muted/40 hover:text-white"
                 }`}
                 title={
                   isSelected
@@ -75,13 +74,8 @@ export function LeftRail({
                     : `Filter to ${category.name} (${category.count} files)`
                 }
               >
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                  style={{ backgroundColor: category.color }}
-                  aria-hidden="true"
-                />
                 <span className="truncate">{category.name}</span>
-                <span className="ml-auto font-mono text-[11px]">
+                <span className="font-mono text-xs text-muted-foreground shrink-0 pl-2">
                   {category.count}
                 </span>
               </div>

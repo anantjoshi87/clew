@@ -17,6 +17,7 @@ import { computeFoldedNodes } from "@/lib/graph/folding";
 import { LeftRail } from "./left-rail";
 import { RightPane } from "./right-pane";
 import { GraphCanvas } from "./graph-canvas";
+import { RoutesView } from "./routes-view";
 import { CoverageBanner } from "./coverage-banner";
 
 interface CanvasShellProps {
@@ -34,9 +35,14 @@ export function CanvasShell({
   projectId,
   repoUrl,
 }: CanvasShellProps) {
-  const categories = getFileCategories(data.files);
+  const categories = useMemo(
+    () => getFileCategories(data.files, data.framework),
+    [data.files, data.framework]
+  );
+  const routes = useMemo(() => data.routes ?? [], [data.routes]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"map" | "routes">("map");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const hoverTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
 
@@ -143,20 +149,66 @@ export function CanvasShell({
           onSelectCategory={setSelectedCategory}
         />
 
-        {/* Center: Graph Canvas */}
+        {/* Center: Graph Canvas or Routes View */}
         <main
-          className="flex-1 min-w-0 h-full relative overflow-hidden bg-white dark:bg-black"
+          className="flex-1 min-w-0 h-full flex flex-col relative overflow-hidden bg-white dark:bg-black"
           data-testid="canvas-center"
         >
-          <GraphCanvas
-            files={data.files}
-            rawEdges={data.edges}
-            selectedId={selectedId}
-            selectedCategory={selectedCategory}
-            onSelectDetail={handleSelectDetail}
-            hoveredId={hoveredId}
-            onHoverId={handleHoverId}
-          />
+          {/* Top workspace view tabs: Map | Routes */}
+          <div className="flex h-9 shrink-0 items-center border-b border-border bg-zinc-50 dark:bg-zinc-950 px-4 gap-6 select-none">
+            <button
+              type="button"
+              onClick={() => setViewMode("map")}
+              className={`h-full text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+                viewMode === "map"
+                  ? "text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Map
+              {viewMode === "map" && (
+                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500 rounded-t" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode("routes")}
+              className={`h-full text-xs font-mono font-medium relative flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === "routes"
+                  ? "text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <span>Routes</span>
+              <span className="font-mono text-[11px] text-zinc-400">
+                {routes.length}
+              </span>
+              {viewMode === "routes" && (
+                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500 rounded-t" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 relative">
+            {viewMode === "map" ? (
+              <GraphCanvas
+                files={data.files}
+                rawEdges={data.edges}
+                selectedId={selectedId}
+                selectedCategory={selectedCategory}
+                onSelectDetail={handleSelectDetail}
+                hoveredId={hoveredId}
+                onHoverId={handleHoverId}
+              />
+            ) : (
+              <RoutesView
+                routes={routes}
+                selectedFile={selectedId}
+                onSelectFile={handleSelectFile}
+              />
+            )}
+          </div>
         </main>
 
         {/* Right Detail Pane */}
@@ -167,6 +219,8 @@ export function CanvasShell({
           repoUrl={repoUrl}
           files={data.files}
           edges={data.edges}
+          routes={data.routes}
+          framework={data.framework}
           coverage={data.coverage}
           foldedNodes={foldedNodes}
           selectedId={selectedId}
