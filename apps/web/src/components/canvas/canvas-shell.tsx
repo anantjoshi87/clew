@@ -21,6 +21,7 @@ import { RoutesView } from "./routes-view";
 import { CoverageBanner } from "./coverage-banner";
 
 interface CanvasShellProps {
+  analysisId?: string;
   data: ParseResult;
   repoName?: string;
   commitSha?: string | null;
@@ -29,6 +30,7 @@ interface CanvasShellProps {
 }
 
 export function CanvasShell({
+  analysisId,
   data,
   repoName = "repository",
   commitSha,
@@ -213,6 +215,7 @@ export function CanvasShell({
 
         {/* Right Detail Pane */}
         <RightPane
+          analysisId={analysisId}
           repoName={repoName}
           commitSha={commitSha}
           projectId={projectId}

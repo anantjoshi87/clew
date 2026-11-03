@@ -1,1 +1,2 @@
-"""FastAPI and LangGraph service for Clew."""
+"""Clew Agent application package."""
+

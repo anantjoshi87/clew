@@ -51,6 +51,7 @@ export default async function AnalysisPage({ params }: PageProps) {
     return (
       <div className="h-screen w-screen overflow-hidden">
         <CanvasShell
+          analysisId={id}
           data={parseResult}
           repoName={repoName}
           commitSha={analysis.commit_sha}

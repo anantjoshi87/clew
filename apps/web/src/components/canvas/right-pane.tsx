@@ -14,7 +14,7 @@
 
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { ParsedFile, ParsedEdge, CoverageSummary, ParsedRoute } from "../../../parser/types";
 import type { FoldedNode } from "@/lib/graph/types";
@@ -28,6 +28,9 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  Sparkles,
+  RefreshCw,
+  AlertTriangle,
 } from "lucide-react";
 import { transitiveWalk } from "@/lib/graph/traversal";
 import {
@@ -36,8 +39,16 @@ import {
   MAX_CYCLES,
   type InsightsResult,
 } from "@/lib/graph/insights";
+import {
+  explainTargetAction,
+  classifyFileAction,
+  getAgentStatusAction,
+  type ExplainResult,
+} from "@/server/explain-actions";
+import { ExplanationRenderer } from "./explanation-renderer";
 
 export interface RightPaneProps {
+  analysisId?: string;
   repoName?: string;
   commitSha?: string | null;
   projectId?: string;
@@ -57,6 +68,7 @@ export interface RightPaneProps {
 }
 
 export function RightPane({
+  analysisId,
   repoName = "hono",
   commitSha,
   projectId,
@@ -247,6 +259,196 @@ export function RightPane({
       (cat) => cat.count > 0
     );
   }, [selectedFolderNode, detectedFramework]);
+
+  // Explanations cache in-pane: targetKey -> ExplainResult (in-pane retention)
+  const [explanations, setExplanations] = useState<Record<string, ExplainResult>>({});
+  const [isExplaining, setIsExplaining] = useState(false);
+  const [explainError, setExplainError] = useState<string | null>(null);
+  const [tracingActive, setTracingActive] = useState<boolean | null>(null);
+
+  // Non-structural AI roles assigned to unclassified files
+  const [aiRoles, setAiRoles] = useState<Record<string, string>>({});
+  const classifyingPathsRef = React.useRef<Set<string>>(new Set());
+
+  // Set of all known file relativePaths & paths for fast prose link matching
+  const knownPaths = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of files) {
+      set.add(f.relativePath);
+      set.add(f.path);
+    }
+    return set;
+  }, [files]);
+
+  // Check agent status on mount for tracing visibility
+  useEffect(() => {
+    getAgentStatusAction()
+      .then((status) => {
+        setTracingActive(status.tracingActive);
+      })
+      .catch(() => {
+        setTracingActive(false);
+      });
+  }, []);
+
+  // Folder dependencies (external files importing from / exported to this folder)
+  const folderDependencies = useMemo(() => {
+    if (!selectedFolderNode) return { incoming: [] as string[], outgoing: [] as string[] };
+    const folderFilePaths = new Set(selectedFolderNode.files.map((f) => f.path));
+    const incoming = new Set<string>();
+    const outgoing = new Set<string>();
+
+    for (const edge of edges) {
+      if (!edge.isResolved || !edge.targetFile || !edge.sourceFile) continue;
+      const isSourceInFolder = folderFilePaths.has(edge.sourceFile);
+      const isTargetInFolder = folderFilePaths.has(edge.targetFile);
+
+      if (!isSourceInFolder && isTargetInFolder) {
+        const srcFile = fileByPath.get(edge.sourceFile);
+        incoming.add(srcFile ? srcFile.relativePath : edge.sourceFile);
+      }
+      if (isSourceInFolder && !isTargetInFolder) {
+        const tgtFile = fileByPath.get(edge.targetFile);
+        outgoing.add(tgtFile ? tgtFile.relativePath : edge.targetFile);
+      }
+    }
+
+    return {
+      incoming: Array.from(incoming).sort(),
+      outgoing: Array.from(outgoing).sort(),
+    };
+  }, [selectedFolderNode, edges, fileByPath]);
+
+  // Folder content hash (deterministic hash of files inside it)
+  const folderContentHash = useMemo(() => {
+    if (!selectedFolderNode) return "";
+    const hashes = selectedFolderNode.files
+      .map((f) => f.contentHash || `${f.relativePath}:${f.lines}`)
+      .sort()
+      .join(":");
+    return hashes || selectedFolderNode.folder;
+  }, [selectedFolderNode]);
+
+  // Assign non-structural roles to unclassified files
+  useEffect(() => {
+    if (!selectedFile) return;
+    const path = selectedFile.path;
+    const cat = categorizeFile(selectedFile, detectedFramework);
+    if (
+      (cat === "other" || cat === "unclassified" || !selectedFile.role) &&
+      !aiRoles[path] &&
+      !classifyingPathsRef.current.has(path)
+    ) {
+      classifyingPathsRef.current.add(path);
+      classifyFileAction({
+        filePath: selectedFile.relativePath,
+        lines: selectedFile.lines,
+        imports: dependencies.map((d) => d.relativePath),
+        importedBy: dependents.map((d) => d.relativePath),
+      })
+        .then((res) => {
+          if (res?.role) {
+            setAiRoles((prev) => ({ ...prev, [path]: res.role }));
+          }
+          if (res?.tracingActive !== undefined) {
+            setTracingActive(res.tracingActive);
+          }
+        })
+        .catch(() => {
+          // ignore background classification failure
+        })
+        .finally(() => {
+          classifyingPathsRef.current.delete(path);
+        });
+    }
+  }, [selectedFile, detectedFramework, aiRoles, dependencies, dependents]);
+
+  // Active explanation target
+  const activeTargetKey = selectedFile
+    ? selectedFile.path
+    : selectedFolderNode
+      ? selectedFolderNode.folder
+      : null;
+
+  const currentExplanation = activeTargetKey ? explanations[activeTargetKey] : null;
+
+  const handleExplain = useCallback(
+    async (force = false) => {
+      if (!activeTargetKey) return;
+      if (!force && explanations[activeTargetKey]) {
+        return;
+      }
+
+      setIsExplaining(true);
+      setExplainError(null);
+
+      try {
+        if (selectedFile) {
+          const res = await explainTargetAction({
+            analysisId: analysisId || "default",
+            type: "file",
+            targetPath: selectedFile.relativePath,
+            contentHash:
+              selectedFile.contentHash ||
+              `${selectedFile.relativePath}:${selectedFile.lines}`,
+            lines: selectedFile.lines,
+            role:
+              aiRoles[selectedFile.path] ||
+              selectedFile.role ||
+              categorizeFile(selectedFile, detectedFramework),
+            dependencies: dependencies.map((d) => d.relativePath),
+            dependents: dependents.map((d) => d.relativePath),
+            repoUrl,
+            commitSha,
+          });
+          setExplanations((prev) => ({ ...prev, [selectedFile.path]: res }));
+          if (res.tracingActive !== undefined) {
+            setTracingActive(res.tracingActive);
+          }
+        } else if (selectedFolderNode) {
+          const res = await explainTargetAction({
+            analysisId: analysisId || "default",
+            type: "folder",
+            targetPath: selectedFolderNode.folder,
+            contentHash: folderContentHash,
+            files: selectedFolderNode.files.map((f) => ({
+              path: f.relativePath,
+              role: aiRoles[f.path] || f.role,
+            })),
+            incomingDependencies: folderDependencies.incoming,
+            outgoingDependencies: folderDependencies.outgoing,
+            repoUrl,
+            commitSha,
+          });
+          setExplanations((prev) => ({ ...prev, [selectedFolderNode.folder]: res }));
+          if (res.tracingActive !== undefined) {
+            setTracingActive(res.tracingActive);
+          }
+        }
+      } catch (err) {
+        setExplainError(
+          err instanceof Error ? err.message : "Failed to generate explanation."
+        );
+      } finally {
+        setIsExplaining(false);
+      }
+    },
+    [
+      analysisId,
+      activeTargetKey,
+      explanations,
+      selectedFile,
+      selectedFolderNode,
+      aiRoles,
+      detectedFramework,
+      dependencies,
+      dependents,
+      folderContentHash,
+      folderDependencies,
+      repoUrl,
+      commitSha,
+    ]
+  );
 
   // Helper to render a clickable, hoverable file row
   const renderFileRow = (
@@ -565,31 +767,146 @@ export function RightPane({
         {/* TAB: EXPLANATION */}
         {activeTab === "explanation" && (
           <div className="flex flex-1 flex-col space-y-3">
-            <div className="border-b border-border pb-2">
-              <span className="font-mono text-[10px] uppercase text-muted-foreground tracking-wider">
-                {selectedFile
-                  ? "File Explanation"
-                  : selectedFolderNode
-                    ? "Folder Explanation"
-                    : "Repository Explanation"}
-              </span>
-              <p className="font-mono text-xs font-semibold text-foreground break-all mt-0.5">
-                {selectedFile
-                  ? selectedFile.relativePath
-                  : selectedFolderNode
-                    ? selectedFolderNode.folder
-                    : repoName}
-              </p>
+            <div className="flex items-center justify-between border-b border-border pb-2">
+              <div>
+                <span className="font-mono text-[10px] uppercase text-muted-foreground tracking-wider">
+                  {selectedFile
+                    ? "File Explanation"
+                    : selectedFolderNode
+                      ? "Folder Explanation"
+                      : "Repository Explanation"}
+                </span>
+                <p className="font-mono text-xs font-semibold text-foreground break-all mt-0.5">
+                  {selectedFile
+                    ? selectedFile.relativePath
+                    : selectedFolderNode
+                      ? selectedFolderNode.folder
+                      : repoName}
+                </p>
+              </div>
+
+              {/* Tracing visibility */}
+              <div className="shrink-0 flex items-center gap-1">
+                {tracingActive === true ? (
+                  <span
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded"
+                    title="LangSmith tracing is configured and recording runs"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Traced
+                  </span>
+                ) : (
+                  <span
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground bg-muted/60 border border-border px-1.5 py-0.5 rounded"
+                    title="LangSmith tracing is unconfigured; calls still succeed"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full border border-muted-foreground" />
+                    Tracing unconfigured
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="rounded border border-dashed border-border/80 bg-muted/20 p-3 text-center">
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                No explanation available yet.
-              </p>
-              <p className="mt-1 font-mono text-[10px] text-muted-foreground/75">
-                Generated explanations will appear here once model analysis is enabled.
-              </p>
-            </div>
+            {/* Error banner if any */}
+            {explainError && (
+              <div className="rounded border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-600 dark:text-red-400">
+                {explainError}
+              </div>
+            )}
+
+            {/* In flight loading */}
+            {isExplaining && (
+              <div className="rounded border border-border bg-muted/20 p-4 text-center space-y-2">
+                <div className="flex items-center justify-center gap-2 text-xs font-mono text-muted-foreground">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-foreground" />
+                  <span>Explaining {selectedFile ? "file" : "folder"}...</span>
+                </div>
+                <p className="text-[11px] font-mono text-muted-foreground/75">
+                  Querying pinned model with real neighbours
+                </p>
+              </div>
+            )}
+
+            {/* Current explanation view (In-pane retention) */}
+            {!isExplaining && currentExplanation && (
+              <div className="space-y-3">
+                {/* Staleness banner */}
+                {currentExplanation.isStale && (
+                  <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-400 space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-medium">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>Explanation is stale</span>
+                    </div>
+                    <p className="text-[11px] font-mono leading-relaxed opacity-90">
+                      {currentExplanation.staleReason || "Repository moved past analysed commit."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleExplain(true)}
+                      className="inline-flex items-center gap-1 rounded bg-amber-600 dark:bg-amber-500 text-white px-2 py-0.5 font-mono text-[11px] font-medium hover:opacity-90 cursor-pointer"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Re-analyse
+                    </button>
+                  </div>
+                )}
+
+                {/* Prose content */}
+                <ExplanationRenderer
+                  content={currentExplanation.content}
+                  knownPaths={knownPaths}
+                  onSelectFile={onSelectFile}
+                />
+
+                {/* Meta details */}
+                <div className="flex items-center justify-between border-t border-border pt-2 text-[10px] font-mono text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    {currentExplanation.cached ? (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                        ⚡ Instant (cached)
+                      </span>
+                    ) : (
+                      <span>Fresh run</span>
+                    )}
+                    <span>•</span>
+                    <span className="truncate max-w-[130px]" title={currentExplanation.model}>
+                      {currentExplanation.model.split("/").pop()}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleExplain(true)}
+                    className="hover:text-foreground underline underline-offset-2 cursor-pointer"
+                  >
+                    Re-explain
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Resting / prompt to explain */}
+            {!isExplaining && !currentExplanation && (
+              <div className="rounded border border-dashed border-border/80 bg-muted/20 p-4 text-center space-y-3">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {selectedFile
+                    ? "Explain this file in the context of its real imports and dependents."
+                    : selectedFolderNode
+                      ? "Explain what is inside this folded folder and why external files depend on it."
+                      : "Select a file or folder on the canvas to view its architectural explanation."}
+                </p>
+                {activeTargetKey && (
+                  <button
+                    type="button"
+                    onClick={() => handleExplain(false)}
+                    className="inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1 font-mono text-xs font-semibold text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                    Explain {selectedFile ? "file" : "folder"}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -610,19 +927,44 @@ export function RightPane({
                         className="h-2 w-2 rounded-[1.5px]"
                         style={{
                           backgroundColor:
-                            CATEGORY_META[categorizeFile(selectedFile, detectedFramework)]?.color ??
-                            CATEGORY_META.other.color,
+                            CATEGORY_META[
+                              aiRoles[selectedFile.path] ||
+                                selectedFile.role ||
+                                categorizeFile(selectedFile, detectedFramework)
+                            ]?.color ?? CATEGORY_META.other.color,
                         }}
                       />
-                      {CATEGORY_META[categorizeFile(selectedFile, detectedFramework)]?.name ?? "Other"}
+                      {CATEGORY_META[
+                        aiRoles[selectedFile.path] ||
+                          selectedFile.role ||
+                          categorizeFile(selectedFile, detectedFramework)
+                      ]?.name ??
+                        (aiRoles[selectedFile.path]
+                          ? aiRoles[selectedFile.path].charAt(0).toUpperCase() +
+                            aiRoles[selectedFile.path].slice(1)
+                          : "Other")}
                     </span>
                   </div>
-                  <p
-                    className="font-mono text-xs font-semibold text-foreground break-all select-text"
-                    title={selectedFile.path}
-                  >
-                    {selectedFile.relativePath}
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      className="font-mono text-xs font-semibold text-foreground break-all select-text"
+                      title={selectedFile.path}
+                    >
+                      {selectedFile.relativePath}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab("explanation");
+                        handleExplain();
+                      }}
+                      className="inline-flex items-center gap-1 shrink-0 rounded bg-muted/80 hover:bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors cursor-pointer border border-border"
+                      title="Explain this file with model"
+                    >
+                      <Sparkles className="h-3 w-3 text-amber-500" />
+                      Explain
+                    </button>
+                  </div>
                 </div>
 
                 {/* Metrics */}
@@ -862,13 +1204,27 @@ export function RightPane({
                       {selectedFolderNode.files.length} files
                     </span>
                   </div>
-                  <p
-                    className="font-mono text-xs font-semibold text-foreground break-all cursor-pointer hover:underline"
-                    title={selectedFolderNode.folder}
-                    onClick={() => onSelectNode(selectedFolderNode.folder)}
-                  >
-                    {selectedFolderNode.folder}
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      className="font-mono text-xs font-semibold text-foreground break-all cursor-pointer hover:underline"
+                      title={selectedFolderNode.folder}
+                      onClick={() => onSelectNode(selectedFolderNode.folder)}
+                    >
+                      {selectedFolderNode.folder}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab("explanation");
+                        handleExplain();
+                      }}
+                      className="inline-flex items-center gap-1 shrink-0 rounded bg-muted/80 hover:bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors cursor-pointer border border-border"
+                      title="Explain this folded folder"
+                    >
+                      <Sparkles className="h-3 w-3 text-amber-500" />
+                      Explain
+                    </button>
+                  </div>
                 </div>
 
                 {/* Metrics */}

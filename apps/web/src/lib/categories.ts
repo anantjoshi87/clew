@@ -121,11 +121,13 @@ export const CATEGORY_META: Record<string, { name: string; color: string }> = {
   // Express & Shared
   route: { name: "Routes", color: "#3b82f6" },
   model: { name: "Models", color: "#f59e0b" },
+  repository: { name: "Repositories", color: "#8b5cf6" },
   view: { name: "Views", color: "#06b6d4" },
 
   // Shared & Generic
   context: { name: "Contexts", color: "#f59e0b" },
   utility: { name: "Utilities", color: "#f59e0b" },
+  util: { name: "Utilities", color: "#14b8a6" },
   typescript: { name: "TypeScript", color: "#3b82f6" },
   javascript: { name: "JavaScript", color: "#eab308" },
   other: { name: "Other", color: "#64748b" },

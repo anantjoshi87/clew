@@ -60,6 +60,7 @@
    you changed. It says the explanation is stale and offers to re-analyse.
 6. Find a file no adapter matched. It has a sensible role, and that role is not
    a routable one.
+7. Requests without a valid organization session token are rejected, and an explanation query cannot inspect or cache data across organization boundaries.
 
 ## Not in this phase
 
