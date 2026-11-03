@@ -184,7 +184,8 @@ export async function runPipeline(
  */
 export async function startOrGetAnalysis(
   inputUrl: string,
-  options: RunPipelineOptions
+  options: RunPipelineOptions,
+  forceNew: boolean = false
 ): Promise<StartAnalysisResult> {
   const { supabase, organizationId } = options;
   const { normalizedUrl, owner, repo } = normalizeRepoUrl(inputUrl);
@@ -201,21 +202,23 @@ export async function startOrGetAnalysis(
   if (projectData) {
     projectId = projectData.id;
 
-    // Check for an existing analysis
-    const { data: existingAnalysis } = await supabase
-      .from("analyses")
-      .select("id, status, stage, stage_message, created_at")
-      .eq("project_id", projectId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    // Check for an existing analysis unless caller requested a fresh re-analysis
+    if (!forceNew) {
+      const { data: existingAnalysis } = await supabase
+        .from("analyses")
+        .select("id, status, stage, stage_message, created_at")
+        .eq("project_id", projectId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-    if (existingAnalysis) {
-      return {
-        analysisId: existingAnalysis.id,
-        isExisting: true,
-        status: existingAnalysis.status,
-      };
+      if (existingAnalysis) {
+        return {
+          analysisId: existingAnalysis.id,
+          isExisting: true,
+          status: existingAnalysis.status,
+        };
+      }
     }
   } else {
     // Create new project

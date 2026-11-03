@@ -18,7 +18,7 @@ class ExplainRequest(BaseModel):
     incoming_dependencies: list[str] = Field(default_factory=list)
     outgoing_dependencies: list[str] = Field(default_factory=list)
     file_id: str | None = None
-    organization_id: str | None = None
+    bypass_cache: bool = False
 
 
 class ExplainResponse(BaseModel):

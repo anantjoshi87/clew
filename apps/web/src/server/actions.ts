@@ -87,3 +87,37 @@ export async function submitRepositoryAction(
 
   redirect(`/analysis/${analysisId}`);
 }
+
+export async function reanalyseRepositoryAction(
+  repoUrl: string
+): Promise<{ analysisId: string }> {
+  await auth.protect();
+  const { orgId, getToken } = await auth();
+
+  if (!orgId) {
+    throw new Error("An organization is required to analyze repositories.");
+  }
+
+  const initialToken = (await getToken({ template: "supabase" })) ?? null;
+  const getAccessToken = async () => {
+    try {
+      const fresh = await getToken({ template: "supabase" });
+      return fresh ?? initialToken;
+    } catch {
+      return initialToken;
+    }
+  };
+
+  const supabase = await createClient(initialToken);
+  const result = await startOrGetAnalysis(
+    repoUrl.trim(),
+    {
+      supabase,
+      organizationId: orgId,
+      getAccessToken,
+    },
+    true
+  );
+
+  return { analysisId: result.analysisId };
+}

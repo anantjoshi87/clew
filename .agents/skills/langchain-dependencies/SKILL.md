@@ -214,7 +214,7 @@ Minimal package.json dependencies for a Deep Agents project (provider-agnostic).
     "deepagents": "latest",
     "@langchain/core": "^1.0.0",
     "langchain": "^1.0.0",
-    "langsmith": "^0.3.0"
+    "langsmith": ">=0.7.1 <0.10.0"
   }
 }
 ```

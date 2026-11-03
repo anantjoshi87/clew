@@ -133,26 +133,28 @@ def explain_file_traced(
     file_id: str | None = None,
     organization_id: str | None = None,
     supabase_client: Client | None = None,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Explain a file. Cache read happens INSIDE the traced call."""
     org_id = organization_id or "default"
-    # 1. The cache read happens inside the traced call
-    cached = get_cached_explanation(
-        organization_id=org_id,
-        model=PINNED_MODEL,
-        target_type="file",
-        target=file_path,
-        content_hash=content_hash,
-        file_id=file_id,
-        supabase_client=supabase_client,
-    )
-    if cached is not None:
-        return {
-            "content": cached,
-            "cached": True,
-            "model": PINNED_MODEL,
-            "hash": content_hash,
-        }
+    # 1. The cache read happens inside the traced call unless bypassed
+    if not bypass_cache:
+        cached = get_cached_explanation(
+            organization_id=org_id,
+            model=PINNED_MODEL,
+            target_type="file",
+            target=file_path,
+            content_hash=content_hash,
+            file_id=file_id,
+            supabase_client=supabase_client,
+        )
+        if cached is not None:
+            return {
+                "content": cached,
+                "cached": True,
+                "model": PINNED_MODEL,
+                "hash": content_hash,
+            }
 
     # 2. Cache miss: invoke pinned model
     prompt = build_file_prompt(
@@ -196,25 +198,27 @@ def explain_folder_traced(
     outgoing_dependencies: list[str],
     organization_id: str | None = None,
     supabase_client: Client | None = None,
+    bypass_cache: bool = False,
 ) -> dict[str, Any]:
     """Explain a folded folder. Cache read happens INSIDE the traced call."""
     org_id = organization_id or "default"
-    # 1. The cache read happens inside the traced call
-    cached = get_cached_explanation(
-        organization_id=org_id,
-        model=PINNED_MODEL,
-        target_type="folder",
-        target=folder_path,
-        content_hash=content_hash,
-        supabase_client=supabase_client,
-    )
-    if cached is not None:
-        return {
-            "content": cached,
-            "cached": True,
-            "model": PINNED_MODEL,
-            "hash": content_hash,
-        }
+    # 1. The cache read happens inside the traced call unless bypassed
+    if not bypass_cache:
+        cached = get_cached_explanation(
+            organization_id=org_id,
+            model=PINNED_MODEL,
+            target_type="folder",
+            target=folder_path,
+            content_hash=content_hash,
+            supabase_client=supabase_client,
+        )
+        if cached is not None:
+            return {
+                "content": cached,
+                "cached": True,
+                "model": PINNED_MODEL,
+                "hash": content_hash,
+            }
 
     # 2. Cache miss: invoke pinned model
     prompt = build_folder_prompt(

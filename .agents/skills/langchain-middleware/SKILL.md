@@ -248,12 +248,22 @@ Six decorator hooks are available. Two patterns:
 ```python
 from langchain.agents.middleware import wrap_tool_call
 
+TRANSIENT_ERRORS = (ConnectionError, TimeoutError)
+
 @wrap_tool_call
 def retry_middleware(request, handler):
+    # Only retry if the tool is idempotent or has an idempotency key to prevent duplicated actions
+    tool = getattr(request, "tool", None)
+    args = request.tool_call.get("args", {}) if isinstance(request.tool_call, dict) else {}
+    is_idempotent = getattr(tool, "is_idempotent", False) or "idempotency_key" in args
+
+    if not is_idempotent:
+        return handler(request)
+
     for attempt in range(3):
         try:
             return handler(request)
-        except Exception:
+        except TRANSIENT_ERRORS:
             if attempt == 2:
                 raise
 
@@ -270,11 +280,26 @@ def guard_middleware(request, handler):
 ```typescript
 import { createMiddleware } from "langchain";
 
+const TRANSIENT_ERRORS = new Set(["TimeoutError", "NetworkError", "FetchError"]);
+
 const retryMiddleware = createMiddleware({
   wrapToolCall: async (request, handler) => {
+    // Only retry if the tool is idempotent or has an idempotency key to prevent duplicated actions
+    const tool = request.tool as { isIdempotent?: boolean } | undefined;
+    const args = request.toolCall?.args ?? {};
+    const isIdempotent = Boolean(tool?.isIdempotent || args.idempotency_key || args.idempotencyKey);
+
+    if (!isIdempotent) {
+      return await handler(request);
+    }
+
     for (let attempt = 0; attempt < 3; attempt++) {
-      try { return await handler(request); }
-      catch (e) { if (attempt === 2) throw e; }
+      try {
+        return await handler(request);
+      } catch (e: unknown) {
+        const isTransient = e instanceof Error && TRANSIENT_ERRORS.has(e.name);
+        if (!isTransient || attempt === 2) throw e;
+      }
     }
   },
 });

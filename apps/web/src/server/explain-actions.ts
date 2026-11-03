@@ -36,6 +36,7 @@ export interface ExplainParams {
   fileId?: string;
   repoUrl?: string | null;
   commitSha?: string | null;
+  bypassCache?: boolean;
 }
 
 export interface ExplainResult {
@@ -78,6 +79,12 @@ export async function explainTargetAction(
     }
   }
 
+  // When re-analysing / bypassing cache, the explanation is fresh for the target
+  if (params.bypassCache) {
+    isStale = false;
+    staleReason = undefined;
+  }
+
   // 2. Call apps/agent with forwarded Clerk Supabase JWT
   const res = await fetch(`${AGENT_URL}/api/explain`, {
     method: "POST",
@@ -99,7 +106,7 @@ export async function explainTargetAction(
       incoming_dependencies: params.incomingDependencies ?? [],
       outgoing_dependencies: params.outgoingDependencies ?? [],
       file_id: params.fileId,
-      organization_id: orgId,
+      bypass_cache: Boolean(params.bypassCache),
     }),
   });
 

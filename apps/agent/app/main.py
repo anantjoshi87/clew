@@ -50,7 +50,7 @@ async def status() -> StatusResponse:
 
 
 @app.post("/api/explain", response_model=ExplainResponse)
-async def explain(
+def explain(
     payload: ExplainRequest,
     user: AuthenticatedUser = Depends(verify_session),
 ) -> ExplainResponse:
@@ -73,6 +73,7 @@ async def explain(
             outgoing_dependencies=payload.outgoing_dependencies,
             organization_id=user.org_id,
             supabase_client=sb_client,
+            bypass_cache=payload.bypass_cache,
         )
     else:
         file_path = payload.file_path or payload.folder_path or "file"
@@ -87,6 +88,7 @@ async def explain(
             file_id=payload.file_id,
             organization_id=user.org_id,
             supabase_client=sb_client,
+            bypass_cache=payload.bypass_cache,
         )
 
     return ExplainResponse(
@@ -99,7 +101,7 @@ async def explain(
 
 
 @app.post("/api/classify", response_model=ClassifyResponse)
-async def classify(
+def classify(
     payload: ClassifyRequest,
     user: AuthenticatedUser = Depends(verify_session),
 ) -> ClassifyResponse:

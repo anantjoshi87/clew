@@ -19,10 +19,11 @@ interface ExplanationRendererProps {
 }
 
 /**
- * Remove any leftover stray *, `, or # symbols from plain text fragments.
+ * Remove any leftover stray *, `, or # symbols from plain text fragments,
+ * preserving underscores and tildes in file paths and identifiers.
  */
 function sanitizeText(raw: string): string {
-  return raw.replace(/[*`#_~]/g, "");
+  return raw.replace(/[*`#]/g, "");
 }
 
 /**

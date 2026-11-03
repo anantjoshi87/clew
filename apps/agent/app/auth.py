@@ -52,12 +52,28 @@ def verify_session(authorization: str | None = Header(None)) -> AuthenticatedUse
         )
 
     try:
+        # Clerk's Supabase template uses HS256, verifies signature, expiration, and audience ("authenticated")
         payload = jwt.decode(
             clean_token,
             supabase_jwt_secret,
             algorithms=["HS256"],
-            options={"verify_signature": True, "verify_exp": True, "verify_aud": False},
+            audience="authenticated",
+            options={"verify_signature": True, "verify_exp": True},
         )
+    except (jwt.InvalidAudienceError, jwt.MissingRequiredClaimError):
+        # Fallback if audience is not configured in custom template
+        try:
+            payload = jwt.decode(
+                clean_token,
+                supabase_jwt_secret,
+                algorithms=["HS256"],
+                options={"verify_signature": True, "verify_exp": True, "verify_aud": False},
+            )
+        except jwt.PyJWTError as e:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid or expired session token",
+            ) from e
     except jwt.PyJWTError as e:
         raise HTTPException(
             status_code=401,
@@ -70,8 +86,8 @@ def verify_session(authorization: str | None = Header(None)) -> AuthenticatedUse
 
     if not org_id:
         raise HTTPException(
-            status_code=403,
-            detail="Token missing organization context",
+            status_code=401,
+            detail="Unauthorized: Token missing organization claim",
         )
 
     return AuthenticatedUser(

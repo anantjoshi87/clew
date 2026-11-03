@@ -45,6 +45,7 @@ import {
   getAgentStatusAction,
   type ExplainResult,
 } from "@/server/explain-actions";
+import { reanalyseRepositoryAction } from "@/server/actions";
 import { ExplanationRenderer } from "./explanation-renderer";
 
 export interface RightPaneProps {
@@ -372,6 +373,8 @@ export function RightPane({
 
   const currentExplanation = activeTargetKey ? explanations[activeTargetKey] : null;
 
+  const [isReanalysing, setIsReanalysing] = useState(false);
+
   const handleExplain = useCallback(
     async (force = false) => {
       if (!activeTargetKey) return;
@@ -400,6 +403,7 @@ export function RightPane({
             dependents: dependents.map((d) => d.relativePath),
             repoUrl,
             commitSha,
+            bypassCache: force,
           });
           setExplanations((prev) => ({ ...prev, [selectedFile.path]: res }));
           if (res.tracingActive !== undefined) {
@@ -419,6 +423,7 @@ export function RightPane({
             outgoingDependencies: folderDependencies.outgoing,
             repoUrl,
             commitSha,
+            bypassCache: force,
           });
           setExplanations((prev) => ({ ...prev, [selectedFolderNode.folder]: res }));
           if (res.tracingActive !== undefined) {
@@ -450,6 +455,23 @@ export function RightPane({
     ]
   );
 
+  const handleReanalyse = useCallback(async () => {
+    if (repoUrl) {
+      setIsReanalysing(true);
+      try {
+        const { analysisId: newId } = await reanalyseRepositoryAction(repoUrl);
+        router.push(`/analysis/${newId}`);
+        return;
+      } catch (err) {
+        console.error("Failed to rerun repository analysis:", err);
+      } finally {
+        setIsReanalysing(false);
+      }
+    }
+    // Fallback: re-explain current target bypassing cache
+    await handleExplain(true);
+  }, [repoUrl, router, handleExplain]);
+
   // Helper to render a clickable, hoverable file row
   const renderFileRow = (
     file: ParsedFile,
@@ -464,13 +486,12 @@ export function RightPane({
     return (
       <div
         key={`${file.path}-${keySuffix}`}
-        className={`group flex items-center justify-between gap-1.5 rounded px-2 py-1 text-xs cursor-pointer transition-colors ${
-          isSelected
+        className={`group flex items-center justify-between gap-1.5 rounded px-2 py-1 text-xs cursor-pointer transition-colors ${isSelected
             ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium ring-1 ring-inset ring-blue-500/40"
             : isHovered
               ? "bg-sky-500/15 text-sky-600 dark:text-sky-400 font-medium ring-1 ring-inset ring-sky-500/40"
               : "text-foreground hover:bg-muted/60"
-        }`}
+          }`}
         onClick={() => {
           onHoverId(null);
           onSelectFile(file.path);
@@ -715,22 +736,20 @@ export function RightPane({
           <button
             type="button"
             onClick={() => setActiveTab("structure")}
-            className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${
-              activeTab === "structure"
+            className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${activeTab === "structure"
                 ? "bg-background text-foreground shadow-xs font-semibold"
                 : "text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             Structure
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("explanation")}
-            className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${
-              activeTab === "explanation"
+            className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${activeTab === "explanation"
                 ? "bg-background text-foreground shadow-xs font-semibold"
                 : "text-muted-foreground hover:text-foreground"
-            }`}
+              }`}
           >
             Explanation
           </button>
@@ -842,11 +861,12 @@ export function RightPane({
                     </p>
                     <button
                       type="button"
-                      onClick={() => handleExplain(true)}
-                      className="inline-flex items-center gap-1 rounded bg-amber-600 dark:bg-amber-500 text-white px-2 py-0.5 font-mono text-[11px] font-medium hover:opacity-90 cursor-pointer"
+                      onClick={handleReanalyse}
+                      disabled={isReanalysing || isExplaining}
+                      className="inline-flex items-center gap-1 rounded bg-amber-600 dark:bg-amber-500 text-white px-2 py-0.5 font-mono text-[11px] font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
                     >
-                      <RefreshCw className="h-3 w-3" />
-                      Re-analyse
+                      <RefreshCw className={`h-3 w-3 ${isReanalysing ? "animate-spin" : ""}`} />
+                      {isReanalysing ? "Re-analysing..." : "Re-analyse"}
                     </button>
                   </div>
                 )}
@@ -929,19 +949,19 @@ export function RightPane({
                           backgroundColor:
                             CATEGORY_META[
                               aiRoles[selectedFile.path] ||
-                                selectedFile.role ||
-                                categorizeFile(selectedFile, detectedFramework)
+                              selectedFile.role ||
+                              categorizeFile(selectedFile, detectedFramework)
                             ]?.color ?? CATEGORY_META.other.color,
                         }}
                       />
                       {CATEGORY_META[
                         aiRoles[selectedFile.path] ||
-                          selectedFile.role ||
-                          categorizeFile(selectedFile, detectedFramework)
+                        selectedFile.role ||
+                        categorizeFile(selectedFile, detectedFramework)
                       ]?.name ??
                         (aiRoles[selectedFile.path]
                           ? aiRoles[selectedFile.path].charAt(0).toUpperCase() +
-                            aiRoles[selectedFile.path].slice(1)
+                          aiRoles[selectedFile.path].slice(1)
                           : "Other")}
                     </span>
                   </div>
@@ -1026,11 +1046,10 @@ export function RightPane({
                         activeWalk === "blastRadius" ? null : "blastRadius"
                       );
                     }}
-                    className={`font-mono text-xs px-2 py-1.5 rounded border transition-colors cursor-pointer text-left flex items-center justify-between ${
-                      activeWalk === "blastRadius"
+                    className={`font-mono text-xs px-2 py-1.5 rounded border transition-colors cursor-pointer text-left flex items-center justify-between ${activeWalk === "blastRadius"
                         ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 font-medium"
                         : "border-border bg-muted/30 hover:bg-muted/60 text-foreground"
-                    }`}
+                      }`}
                   >
                     <span>Blast radius</span>
                     <span className="text-[10px] opacity-75">
@@ -1045,11 +1064,10 @@ export function RightPane({
                         activeWalk === "dependencyChain" ? null : "dependencyChain"
                       );
                     }}
-                    className={`font-mono text-xs px-2 py-1.5 rounded border transition-colors cursor-pointer text-left flex items-center justify-between ${
-                      activeWalk === "dependencyChain"
+                    className={`font-mono text-xs px-2 py-1.5 rounded border transition-colors cursor-pointer text-left flex items-center justify-between ${activeWalk === "dependencyChain"
                         ? "bg-amber-500/20 border-amber-500/50 text-amber-600 dark:text-amber-400 font-medium"
                         : "border-border bg-muted/30 hover:bg-muted/60 text-foreground"
-                    }`}
+                      }`}
                   >
                     <span>Dependency chain</span>
                     <span className="text-[10px] opacity-75">
@@ -1061,11 +1079,10 @@ export function RightPane({
                 {/* Active Transitive Walk Results (dynamically updates with selected file) */}
                 {activeWalk && (
                   <div
-                    className={`space-y-1.5 rounded border p-2 ${
-                      activeWalk === "blastRadius"
+                    className={`space-y-1.5 rounded border p-2 ${activeWalk === "blastRadius"
                         ? "border-emerald-500/30 bg-emerald-500/5"
                         : "border-amber-500/30 bg-amber-500/5"
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between border-b border-border/60 pb-1">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -1115,11 +1132,10 @@ export function RightPane({
                           renderFileRow(
                             item.file,
                             <span
-                              className={`font-mono text-[10px] ${
-                                activeWalk === "blastRadius"
+                              className={`font-mono text-[10px] ${activeWalk === "blastRadius"
                                   ? "text-emerald-600 dark:text-emerald-400 font-semibold"
                                   : "text-amber-600 dark:text-amber-400 font-semibold"
-                              }`}
+                                }`}
                             >
                               {item.depth === 1 ? "1 hop" : "2 hops"}
                             </span>,
