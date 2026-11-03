@@ -214,3 +214,30 @@ export async function getAgentStatusAction(): Promise<{
     return { tracingActive: false, model: "unknown" };
   }
 }
+
+export async function chatAgentAction(params: {
+  analysisId: string;
+  message: string;
+}): Promise<Response> {
+  const { getToken, orgId } = await auth();
+  if (!orgId) {
+    throw new Error("Unauthorized: An organization session is required.");
+  }
+
+  const token = await getToken({ template: "supabase" });
+  if (!token) {
+    throw new Error("Unauthorized: Valid organization session token is required.");
+  }
+
+  return fetch(`${AGENT_URL}/api/chat`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      analysis_id: params.analysisId,
+      message: params.message,
+    }),
+  });
+}
