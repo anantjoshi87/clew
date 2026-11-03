@@ -59,10 +59,17 @@ export async function submitRepositoryAction(
     return { error: "Please enter a GitHub repository URL or owner/repo shorthand." };
   }
 
-  const token = (await getToken({ template: "supabase" })) ?? null;
-  const getAccessToken = async () => token;
+  const initialToken = (await getToken({ template: "supabase" })) ?? null;
+  const getAccessToken = async () => {
+    try {
+      const fresh = await getToken({ template: "supabase" });
+      return fresh ?? initialToken;
+    } catch {
+      return initialToken;
+    }
+  };
 
-  const supabase = await createClient(token);
+  const supabase = await createClient(initialToken);
 
   let analysisId: string;
   try {

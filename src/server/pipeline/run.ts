@@ -81,11 +81,6 @@ export async function runPipeline(
           return initialToken;
         }
       },
-      global: {
-        headers: initialToken
-          ? { Authorization: `Bearer ${initialToken}` }
-          : undefined,
-      },
     });
   }
 
@@ -143,7 +138,7 @@ export async function runPipeline(
             supabase,
             analysisId,
             "parse",
-            `Parsing AST: ${parsedFiles.toLocaleString()} of ${totalFiles.toLocaleString()} files (${resolvedEdges.toLocaleString()} edges resolved)...`,
+            `Parsing AST: ${parsedFiles.toLocaleString("en-US")} of ${totalFiles.toLocaleString("en-US")} files (${resolvedEdges.toLocaleString("en-US")} edges resolved)...`,
             "analyzing"
           );
         }
@@ -156,7 +151,7 @@ export async function runPipeline(
       supabase,
       analysisId,
       "store",
-      `Storing ${parseResult.files.length.toLocaleString()} files and ${parseResult.edges.length.toLocaleString()} edges in database...`,
+      `Storing ${parseResult.files.length.toLocaleString("en-US")} files and ${parseResult.edges.length.toLocaleString("en-US")} edges in database...`,
       "analyzing"
     );
 
