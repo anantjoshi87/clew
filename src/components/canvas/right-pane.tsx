@@ -63,7 +63,7 @@ export function RightPane({
   repoUrl,
   files,
   edges,
-  routes = [],
+  routes,
   framework,
   coverage,
   foldedNodes = [],
@@ -110,9 +110,9 @@ export function RightPane({
 
   // Routes count derived from extracted routes or conventions
   const routesCount = useMemo(() => {
-    if (activeRoutes.length > 0) return activeRoutes.length;
+    if (routes !== undefined) return routes.length;
     return countRoutes(detectedFramework, files);
-  }, [activeRoutes, detectedFramework, files]);
+  }, [routes, detectedFramework, files]);
 
   // Selected file (if a file is selected)
   const selectedFile = useMemo(() => {
@@ -243,8 +243,10 @@ export function RightPane({
   // Categories breakdown for folder if folder is selected
   const folderCategories = useMemo(() => {
     if (!selectedFolderNode) return [];
-    return getFileCategories(selectedFolderNode.files);
-  }, [selectedFolderNode]);
+    return getFileCategories(selectedFolderNode.files, detectedFramework).filter(
+      (cat) => cat.count > 0
+    );
+  }, [selectedFolderNode, detectedFramework]);
 
   // Helper to render a clickable, hoverable file row
   const renderFileRow = (
@@ -252,7 +254,7 @@ export function RightPane({
     metaRight?: React.ReactNode,
     keySuffix = ""
   ) => {
-    const category = categorizeFile(file);
+    const category = categorizeFile(file, detectedFramework);
     const meta = CATEGORY_META[category] ?? CATEGORY_META.other;
     const isHovered = hoveredId === file.path;
     const isSelected = selectedId === file.path;
@@ -608,11 +610,11 @@ export function RightPane({
                         className="h-2 w-2 rounded-[1.5px]"
                         style={{
                           backgroundColor:
-                            CATEGORY_META[categorizeFile(selectedFile)]?.color ??
+                            CATEGORY_META[categorizeFile(selectedFile, detectedFramework)]?.color ??
                             CATEGORY_META.other.color,
                         }}
                       />
-                      {CATEGORY_META[categorizeFile(selectedFile)]?.name ?? "Other"}
+                      {CATEGORY_META[categorizeFile(selectedFile, detectedFramework)]?.name ?? "Other"}
                     </span>
                   </div>
                   <p

@@ -25,7 +25,6 @@ const HTTP_METHODS = new Set([
 function normalizeAppRoutePattern(relPath: string, fileName: string): string | null {
   // Normalize path separators
   const normalized = relPath.replace(/\\/g, "/");
-
   let afterApp: string;
   if (normalized.startsWith("app/")) {
     afterApp = normalized.slice(4);
@@ -83,6 +82,7 @@ function normalizeAppRoutePattern(relPath: string, fileName: string): string | n
 
 function normalizePagesRoutePattern(relPath: string): string | null {
   const normalized = relPath.replace(/\\/g, "/");
+
 
   let afterPages: string;
   if (normalized.startsWith("pages/")) {
@@ -396,7 +396,7 @@ export const nextjsAdapter: FrameworkAdapter = {
       // 3. Export declarations (e.g. export { GET, POST })
       for (const exp of sourceFile.getExportDeclarations()) {
         for (const named of exp.getNamedExports()) {
-          const expName = named.getName();
+          const expName = named.getAliasNode()?.getText() ?? named.getName();
           if (HTTP_METHODS.has(expName)) {
             if (!emitted.has(expName)) {
               emitted.set(expName, named.getStartLineNumber());

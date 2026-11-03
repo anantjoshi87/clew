@@ -119,11 +119,13 @@ async function main(): Promise<void> {
   const importCount = edges.filter((e) => e.kind === "import").length;
   const reexportCount = edges.filter((e) => e.kind === "reexport").length;
   const dynamicCount = edges.filter((e) => e.kind === "dynamic").length;
+  const requireCount = edges.filter((e) => e.kind === "require").length;
 
   console.log(`Edges (deduplicated):`);
   console.log(`  import   ${importCount}`);
   console.log(`  reexport ${reexportCount}`);
   console.log(`  dynamic  ${dynamicCount}`);
+  console.log(`  require  ${requireCount}`);
   console.log(`  total    ${edges.length}`);
   console.log();
 

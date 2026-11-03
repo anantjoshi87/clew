@@ -67,6 +67,19 @@ export const REACT_TAXONOMY: readonly CategoryMeta[] = [
   { id: "other", name: "Other", color: "#64748b" },
 ];
 
+export const EXPRESS_TAXONOMY: readonly CategoryMeta[] = [
+  { id: "route", name: "Routes", color: "#3b82f6" },
+  { id: "controller", name: "Controllers", color: "#10b981" },
+  { id: "service", name: "Services", color: "#8b5cf6" },
+  { id: "model", name: "Models", color: "#f59e0b" },
+  { id: "middleware", name: "Middleware", color: "#84cc16" },
+  { id: "view", name: "Views", color: "#06b6d4" },
+  { id: "config", name: "Config files", color: "#eab308" },
+  { id: "utility", name: "Utilities", color: "#14b8a6" },
+  { id: "test", name: "Tests", color: "#ec4899" },
+  { id: "other", name: "Other", color: "#64748b" },
+];
+
 export const GENERIC_TAXONOMY: readonly CategoryMeta[] = [
   { id: "typescript", name: "TypeScript", color: "#3b82f6" },
   { id: "component", name: "Components", color: "#06b6d4" },
@@ -105,6 +118,11 @@ export const CATEGORY_META: Record<string, { name: string; color: string }> = {
   interceptor: { name: "Interceptors", color: "#eab308" },
   filter: { name: "Filters", color: "#d946ef" },
 
+  // Express & Shared
+  route: { name: "Routes", color: "#3b82f6" },
+  model: { name: "Models", color: "#f59e0b" },
+  view: { name: "Views", color: "#06b6d4" },
+
   // Shared & Generic
   context: { name: "Contexts", color: "#f59e0b" },
   utility: { name: "Utilities", color: "#f59e0b" },
@@ -121,6 +139,7 @@ export function getFrameworkTaxonomy(framework?: string | null): readonly Catego
   const lower = framework.toLowerCase();
   if (lower.includes("nest")) return NESTJS_TAXONOMY;
   if (lower.includes("next")) return NEXTJS_TAXONOMY;
+  if (lower.includes("express")) return EXPRESS_TAXONOMY;
   if (lower.includes("react")) return REACT_TAXONOMY;
   return GENERIC_TAXONOMY;
 }
@@ -167,6 +186,21 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
     if (name.endsWith(".interceptor.ts") || name.endsWith(".interceptor.js")) return "interceptor";
     if (name.endsWith(".middleware.ts") || name.endsWith(".middleware.js")) return "middleware";
     if (name.endsWith(".filter.ts") || name.endsWith(".filter.js")) return "filter";
+  }
+
+  // Express conventions (singular and plural directory conventions)
+  if (fw.includes("express")) {
+    const segments = rel.replace(/\\/g, "/").split("/").slice(0, -1);
+    const hasDir = (...candidates: string[]) =>
+      segments.some((seg) => candidates.includes(seg));
+
+    if (hasDir("routes", "route") || name.endsWith(".route.js") || name.endsWith(".route.ts") || name.endsWith(".routes.js") || name.endsWith(".routes.ts")) return "route";
+    if (hasDir("controllers", "controller") || name.endsWith(".controller.js") || name.endsWith(".controller.ts") || name.endsWith(".controllers.js") || name.endsWith(".controllers.ts")) return "controller";
+    if (hasDir("services", "service") || name.endsWith(".service.js") || name.endsWith(".service.ts") || name.endsWith(".services.js") || name.endsWith(".services.ts")) return "service";
+    if (hasDir("models", "model") || name.endsWith(".model.js") || name.endsWith(".model.ts") || name.endsWith(".models.js") || name.endsWith(".models.ts")) return "model";
+    if (hasDir("middlewares", "middleware") || name.endsWith(".middleware.js") || name.endsWith(".middleware.ts") || name.endsWith(".middlewares.js") || name.endsWith(".middlewares.ts")) return "middleware";
+    if (hasDir("views", "view")) return "view";
+    if (hasDir("utils", "util", "helpers", "helper", "lib", "libs")) return "utility";
   }
 
   // Next.js conventions (Rules 2–8 apply only to Next.js projects)
@@ -282,6 +316,7 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
   ) {
     return file.role;
   }
+
 
   // Next.js Server actions
   if (

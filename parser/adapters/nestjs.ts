@@ -126,7 +126,7 @@ export const nestjsAdapter: FrameworkAdapter = {
             .getProperties()
             .some((p) => p.getKind() === SyntaxKind.SpreadAssignment);
 
-          if (hasSpread) {
+          if (hasSpread || obj.getProperty("version")) {
             classPrefix = null;
           } else {
             const pathProp = obj.getProperty("path");

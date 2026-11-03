@@ -4,8 +4,9 @@
  * Runs framework detection in fixed priority order:
  *   1. Next.js
  *   2. NestJS
- *   3. React
- *   4. Fallback (None detected)
+ *   3. Express
+ *   4. React
+ *   5. Fallback (None detected)
  *
  * First match wins. A repository matching nothing receives generic roles
  * and an empty route table.
@@ -16,18 +17,21 @@ import * as path from "node:path";
 import type { FrameworkAdapter, FrameworkDetectionContext } from "./types";
 import { nextjsAdapter } from "./nextjs";
 import { nestjsAdapter } from "./nestjs";
+import { expressAdapter } from "./express";
 import { reactAdapter } from "./react";
 import { nullAdapter } from "./null";
 
 export * from "./types";
 export { nextjsAdapter } from "./nextjs";
 export { nestjsAdapter } from "./nestjs";
+export { expressAdapter } from "./express";
 export { reactAdapter } from "./react";
 export { nullAdapter } from "./null";
 
 export const ADAPTER_CHAIN: readonly FrameworkAdapter[] = [
   nextjsAdapter,
   nestjsAdapter,
+  expressAdapter,
   reactAdapter,
   nullAdapter,
 ];
@@ -59,6 +63,21 @@ export function detectAdapter(
     packageJson,
   };
 
+  // 1. Dependency checks: every adapter's dependency check runs before path heuristics
+  if (context.packageJson) {
+    const depContext: FrameworkDetectionContext = {
+      ...context,
+      sourcePaths: [],
+      relativePaths: [],
+    };
+    for (const adapter of ADAPTER_CHAIN) {
+      if (adapter !== nullAdapter && adapter.matches(depContext)) {
+        return adapter;
+      }
+    }
+  }
+
+  // 2. Path heuristics and full matches in fixed priority order
   for (const adapter of ADAPTER_CHAIN) {
     if (adapter.matches(context)) {
       return adapter;
