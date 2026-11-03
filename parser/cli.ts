@@ -28,7 +28,7 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const args = process.argv.slice(2);
 
   if (args.length === 0) {
@@ -57,16 +57,22 @@ function main(): void {
 
   console.log(`\nParsing ${root}\n`);
 
-  const result: ParseResult = parse(root);
+  const result: ParseResult = await parse(root);
 
   // ── Summary ────────────────────────────────────────────────────────────────
 
-  const { files, edges, skipped, coverage } = result;
+  const { files, edges, skipped, coverage, framework, routes } = result;
 
   const sourceCount = files.length;
   const skippedCount = skipped.length;
   const totalSeen = sourceCount + skippedCount;
 
+  if (framework) {
+    console.log(`Framework:    ${framework}`);
+  }
+  if (routes && routes.length > 0) {
+    console.log(`Routes:       ${routes.length}`);
+  }
   console.log(`Files seen:   ${totalSeen}`);
   console.log(`  Parsed:     ${sourceCount}`);
   console.log(`  Skipped:    ${skippedCount}`);
@@ -180,4 +186,4 @@ function main(): void {
   console.log();
 }
 
-main();
+void main();

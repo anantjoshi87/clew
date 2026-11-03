@@ -100,13 +100,13 @@ export function countRoutes(framework: string, files: ParsedFile[]): number {
 
   return files.filter((file) => {
     const rel = file.relativePath.toLowerCase();
-    const isAppRoute =
+    const isAppApi =
       (rel.startsWith("app/") || rel.startsWith("src/app/")) &&
-      (file.name.startsWith("page.") || file.name.startsWith("route."));
-    const isPagesRoute =
-      (rel.startsWith("pages/") || rel.startsWith("src/pages/")) &&
+      (file.name.startsWith("route.ts") || file.name.startsWith("route.js"));
+    const isPagesApi =
+      (rel.startsWith("pages/api/") || rel.startsWith("src/pages/api/")) &&
       !file.name.startsWith("_");
 
-    return isAppRoute || isPagesRoute;
+    return isAppApi || isPagesApi;
   }).length;
 }

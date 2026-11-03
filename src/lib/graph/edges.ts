@@ -22,8 +22,12 @@ export function deriveGraphEdges(
   for (const raw of rawEdges) {
     if (!raw.isResolved || !raw.targetFile) continue;
 
-    const sourceNodeId = fileToNodeId.get(raw.sourceFile);
-    const targetNodeId = fileToNodeId.get(raw.targetFile);
+    const sourceNodeId =
+      fileToNodeId.get(raw.sourceFile) ??
+      fileToNodeId.get(raw.sourceFile.replace(/^\/+/g, ""));
+    const targetNodeId =
+      fileToNodeId.get(raw.targetFile) ??
+      fileToNodeId.get(raw.targetFile.replace(/^\/+/g, ""));
 
     // Both source and target nodes must exist in the folded node set
     if (!sourceNodeId || !targetNodeId) continue;

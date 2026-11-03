@@ -109,7 +109,7 @@ export function AnalysisProgressView({
           if (latest.status) setStatus(latest.status as AnalysisStatus);
         }
 
-        // 3. Connect to authorized private broadcast channel with replay
+        // 3. Connect to authorized Realtime channel listening to both broadcast and postgres_changes
         channel = supabase
           .channel(`analysis:${initialAnalysis.id}`, {
             config: {
@@ -144,6 +144,28 @@ export function AnalysisProgressView({
                 }
               }
             }
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "analyses",
+              filter: `id=eq.${initialAnalysis.id}`,
+            },
+            (payload) => {
+              const updated = payload.new as Analysis;
+              if (updated.stage) setCurrentStage(updated.stage);
+              if (updated.stage_message) setStageMessage(updated.stage_message);
+              if (updated.status) {
+                setStatus(updated.status);
+                if (updated.status === "completed") {
+                  router.refresh();
+                } else if (updated.status === "failed") {
+                  setErrorMessage((updated.stats?.error as string) ?? "Analysis failed");
+                }
+              }
+            }
           );
 
         channel.subscribe((subStatus, err) => {
@@ -158,13 +180,58 @@ export function AnalysisProgressView({
 
     setupRealtimeAndSync();
 
+    // 4. Fallback interval sync to guarantee progress bar moves even if websocket drops
+    const pollInterval = setInterval(async () => {
+      if (cancelled) return;
+      try {
+        const { data: latest } = await supabase
+          .from("analyses")
+          .select("id, status, stage, stage_message, stats")
+          .eq("id", initialAnalysis.id)
+          .single();
+
+        if (cancelled || !latest) return;
+        if (latest.status === "completed") {
+          clearInterval(pollInterval);
+          router.refresh();
+          return;
+        }
+        if (latest.status === "failed") {
+          clearInterval(pollInterval);
+          setStatus("failed");
+          setCurrentStage(latest.stage ?? "failed");
+          setStageMessage(latest.stage_message ?? "Analysis failed");
+          setErrorMessage((latest.stats?.error as string) ?? null);
+          return;
+        }
+        if (latest.stage) setCurrentStage(latest.stage);
+        if (latest.stage_message) setStageMessage(latest.stage_message);
+        if (latest.status) setStatus(latest.status as AnalysisStatus);
+      } catch {
+        // Ignore transient poll error
+      }
+    }, 1200);
+
     return () => {
       cancelled = true;
+      clearInterval(pollInterval);
       if (channel) {
         supabase.removeChannel(channel);
       }
     };
   }, [initialAnalysis.id, status, isLoaded, session, supabase, router]);
+
+  const progressRatio = React.useMemo(() => {
+    const match = stageMessage.match(/([\d,]+)\s*(?:of|\/)\s*([\d,]+)/i);
+    if (!match || !match[1] || !match[2]) return null;
+    const current = parseInt(match[1].replace(/,/g, ""), 10);
+    const total = parseInt(match[2].replace(/,/g, ""), 10);
+    if (!isNaN(current) && !isNaN(total) && total > 0) {
+      const pct = Math.min(100, Math.max(0, Math.round((current / total) * 100)));
+      return { current, total, pct };
+    }
+    return null;
+  }, [stageMessage]);
 
   const activeIndex = STAGE_ORDER[currentStage] ?? 0;
 
@@ -200,13 +267,31 @@ export function AnalysisProgressView({
       {/* Main content */}
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-xl rounded-lg border border-border bg-card p-6 shadow-sm space-y-6">
-          <div>
-            <h1 className="font-mono text-sm font-semibold tracking-tight text-foreground">
-              Analyzing {repoName}
-            </h1>
-            <p className="mt-1 font-mono text-xs text-muted-foreground">
-              {stageMessage}
-            </p>
+          <div className="space-y-2">
+            <div>
+              <h1 className="font-mono text-sm font-semibold tracking-tight text-foreground">
+                Analyzing {repoName}
+              </h1>
+              <p className="mt-1 font-mono text-xs text-muted-foreground">
+                {stageMessage}
+              </p>
+            </div>
+            {progressRatio && status !== "failed" && status !== "completed" && (
+              <div className="space-y-1">
+                <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
+                  <span>{progressRatio.pct}%</span>
+                  <span>
+                    {progressRatio.current.toLocaleString()} / {progressRatio.total.toLocaleString()}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-sky-500 transition-all duration-300 ease-out"
+                    style={{ width: `${progressRatio.pct}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Named stages timeline */}

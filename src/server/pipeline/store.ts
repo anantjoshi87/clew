@@ -9,7 +9,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { ParseResult, ParsedFile, ParsedEdge } from "../../../parser/types";
+import type { ParseResult, ParsedFile, ParsedEdge, ParsedRoute } from "../../../parser/types";
 import { computeInsights } from "../../lib/graph/insights";
 import { detectFramework, countRoutes } from "../../lib/framework";
 import type { PipelineStage } from "../../lib/types";
@@ -38,18 +38,32 @@ export async function updateAnalysisStage(
   stageMessage: string,
   status: "pending" | "parsing" | "analyzing" | "completed" | "failed" = "parsing"
 ): Promise<void> {
-  const { error } = await supabase
-    .from("analyses")
-    .update({
-      status,
-      stage,
-      stage_message: stageMessage,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", analysisId);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const { error } = await supabase
+        .from("analyses")
+        .update({
+          status,
+          stage,
+          stage_message: stageMessage,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", analysisId);
 
-  if (error) {
-    console.error(`Failed to update analysis stage (${stage}):`, error.message);
+      if (error) {
+        console.error(`Failed to update analysis stage (${stage}):`, error.message);
+      }
+      return;
+    } catch (err) {
+      if (attempt === 2) {
+        console.error(
+          `Failed to update analysis stage (${stage}):`,
+          err instanceof Error ? err.message : String(err)
+        );
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
   }
 }
 
@@ -127,10 +141,25 @@ export async function storeAnalysisResult({
   });
 
   const fileChunks = chunkArray(fileRows, BATCH_SIZE);
-  for (const chunk of fileChunks) {
+  let filesStored = 0;
+  let lastFileUpdate = 0;
+  for (let i = 0; i < fileChunks.length; i++) {
+    const chunk = fileChunks[i];
     const { error } = await supabase.from("files").insert(chunk);
     if (error) {
       throw new Error(`Failed to insert files batch: ${error.message}`);
+    }
+    filesStored += chunk.length;
+    const now = Date.now();
+    if (fileChunks.length > 1 && (now - lastFileUpdate > 600 || i === fileChunks.length - 1)) {
+      lastFileUpdate = now;
+      await updateAnalysisStage(
+        supabase,
+        analysisId,
+        "store",
+        `Storing files: ${filesStored.toLocaleString()} of ${fileRows.length.toLocaleString()}...`,
+        "analyzing"
+      );
     }
   }
 
@@ -179,16 +208,111 @@ export async function storeAnalysisResult({
   }
 
   const edgeChunks = chunkArray(edgeRows, BATCH_SIZE);
-  for (const chunk of edgeChunks) {
+  let edgesStored = 0;
+  let lastEdgeUpdate = 0;
+  for (let i = 0; i < edgeChunks.length; i++) {
+    const chunk = edgeChunks[i];
     const { error } = await supabase.from("edges").insert(chunk);
     if (error) {
       throw new Error(`Failed to insert edges batch: ${error.message}`);
     }
+    edgesStored += chunk.length;
+    const now = Date.now();
+    if (edgeChunks.length > 1 && (now - lastEdgeUpdate > 600 || i === edgeChunks.length - 1)) {
+      lastEdgeUpdate = now;
+      await updateAnalysisStage(
+        supabase,
+        analysisId,
+        "store",
+        `Storing edges: ${edgesStored.toLocaleString()} of ${edgeRows.length.toLocaleString()}...`,
+        "analyzing"
+      );
+    }
   }
 
-  // 3. Compute framework, routes, and insights
-  const framework = detectFramework(edges, files);
-  const routesCount = countRoutes(framework, files);
+  // 3. Store file roles
+  const roleRows: Array<{
+    id: string;
+    analysis_id: string;
+    organization_id: string;
+    file_id: string;
+    role: string;
+    confidence: number;
+  }> = [];
+
+  for (const f of files) {
+    if (!f.role) continue;
+    const fileId = fileIdByPath.get(f.path) ?? fileIdByPath.get(f.relativePath);
+    if (!fileId) continue;
+    roleRows.push({
+      id: crypto.randomUUID(),
+      analysis_id: analysisId,
+      organization_id: organizationId,
+      file_id: fileId,
+      role: f.role,
+      confidence: 1.0,
+    });
+  }
+
+  if (roleRows.length > 0) {
+    const roleChunks = chunkArray(roleRows, BATCH_SIZE);
+    for (const chunk of roleChunks) {
+      const { error: roleErr } = await supabase.from("file_roles").insert(chunk);
+      if (roleErr) {
+        console.error("Failed to insert file_roles batch:", roleErr.message);
+      }
+    }
+  }
+
+  // 4. Store extracted routes
+  const routeRows: Array<{
+    id: string;
+    analysis_id: string;
+    organization_id: string;
+    file_id: string;
+    path: string;
+    method: string;
+  }> = [];
+
+  for (const r of parseResult.routes || []) {
+    const fileId =
+      fileIdByPath.get(r.sourceFile) ??
+      fileIdByPath.get(r.sourceFile.replace(/^\/+/g, ""));
+    if (!fileId) continue;
+    routeRows.push({
+      id: crypto.randomUUID(),
+      analysis_id: analysisId,
+      organization_id: organizationId,
+      file_id: fileId,
+      path: r.path,
+      method: r.method,
+    });
+  }
+
+  if (routeRows.length > 0) {
+    const routeChunks = chunkArray(routeRows, BATCH_SIZE);
+    for (const chunk of routeChunks) {
+      const { error: routeErr } = await supabase.from("routes").insert(chunk);
+      if (routeErr) {
+        console.error("Failed to insert routes batch:", routeErr.message);
+      }
+    }
+  }
+
+  // 5. Compute framework, routes count, and insights
+  await updateAnalysisStage(
+    supabase,
+    analysisId,
+    "store",
+    "Computing graph insights and finalizing analysis...",
+    "analyzing"
+  );
+
+  const framework = parseResult.framework ?? detectFramework(edges, files);
+  const routesCount =
+    parseResult.routes && parseResult.routes.length > 0
+      ? parseResult.routes.length
+      : countRoutes(framework, files);
   const insights = computeInsights(edges, files, framework);
 
   const insightRows = [
@@ -257,14 +381,14 @@ export async function storeAnalysisResult({
     console.error("Failed to insert insights:", insightErr.message);
   }
 
-  // 4. Compute coverage percent based on internal imports
+  // 6. Compute coverage percent based on internal imports
   const internalTotal = coverage.resolved + coverage.unresolved;
   const coveragePercent =
     internalTotal > 0
       ? Math.round((coverage.resolved / internalTotal) * 1000) / 10
       : 100;
 
-  // 5. Finalize analysis record
+  // 7. Finalize analysis record
   const { error: finalErr } = await supabase
     .from("analyses")
     .update({
@@ -279,6 +403,7 @@ export async function storeAnalysisResult({
         routes_count: routesCount,
         coverage_percent: coveragePercent,
         framework,
+        routes: parseResult.routes ?? [],
         skipped_count: skipped.length,
         skipped,
         coverage,
@@ -305,7 +430,7 @@ export async function loadStoredAnalysis(
     projects?: { name?: string; repo_url?: string } | null;
   }
 ): Promise<{ parseResult: ParseResult; repoName: string }> {
-  // 1. Fetch analysis if not preloaded, along with files and edges concurrently
+  // 1. Fetch analysis if not preloaded, along with complete graph data
   const analysisPromise = preloadedAnalysis
     ? Promise.resolve({ data: preloadedAnalysis, error: null })
     : supabase
@@ -316,25 +441,13 @@ export async function loadStoredAnalysis(
         .eq("id", analysisId)
         .single();
 
-  const filesPromise = supabase
-    .from("files")
-    .select("id, path, name, extension, lines, fan_in, fan_out")
-    .eq("analysis_id", analysisId)
-    .limit(10000);
+  // 2. Fetch full graph via get_analysis_graph RPC in one single database roundtrip
+  const rpcPromise = supabase.rpc("get_analysis_graph", {
+    p_analysis_id: analysisId,
+  });
 
-  const edgesPromise = supabase
-    .from("edges")
-    .select(
-      "id, source_file_id, target_file_id, import_path, kind, is_resolved, unresolved_reason"
-    )
-    .eq("analysis_id", analysisId)
-    .limit(25000);
-
-  const [
-    { data: analysis, error: aErr },
-    { data: dbFiles, error: fErr },
-    { data: dbEdges, error: eErr },
-  ] = await Promise.all([analysisPromise, filesPromise, edgesPromise]);
+  const [{ data: analysis, error: aErr }, { data: graphData, error: gErr }] =
+    await Promise.all([analysisPromise, rpcPromise]);
 
   if (aErr || !analysis) {
     throw new Error(
@@ -345,12 +458,110 @@ export async function loadStoredAnalysis(
   const project = (analysis as unknown as { projects?: { name?: string; repo_url?: string } | null }).projects;
   const repoName = project?.name || "repository";
 
-  if (fErr || !dbFiles) {
-    throw new Error(`Failed to load analysis files: ${fErr?.message}`);
+  interface DbFileRow {
+    id: string;
+    path: string;
+    name: string;
+    extension: string | null;
+    lines: number | null;
+    fan_in: number | null;
+    fan_out: number | null;
   }
 
-  if (eErr || !dbEdges) {
-    throw new Error(`Failed to load analysis edges: ${eErr?.message}`);
+  interface DbEdgeRow {
+    id: string;
+    source_file_id: string;
+    target_file_id: string | null;
+    import_path: string;
+    kind: string;
+    is_resolved: boolean;
+    unresolved_reason: string | null;
+  }
+
+  interface DbRouteRow {
+    id: string;
+    file_id: string;
+    path: string;
+    method: string;
+  }
+
+  interface DbRoleRow {
+    id: string;
+    file_id: string;
+    role: string;
+  }
+
+  let dbFiles: DbFileRow[] = [];
+  let dbEdges: DbEdgeRow[] = [];
+  let dbRoutes: DbRouteRow[] = [];
+  let dbFileRoles: DbRoleRow[] = [];
+
+  if (!gErr && graphData && typeof graphData === "object") {
+    const gd = graphData as Record<string, unknown>;
+    dbFiles = (gd.files as DbFileRow[]) || [];
+    dbEdges = (gd.edges as DbEdgeRow[]) || [];
+    dbRoutes = (gd.routes as DbRouteRow[]) || [];
+    dbFileRoles = (gd.file_roles as DbRoleRow[]) || [];
+  } else {
+    // Fallback: paginated range queries if RPC is not present
+    async function fetchAllPages<T>(
+      fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+    ): Promise<T[]> {
+      const PAGE_SIZE = 1000;
+      let from = 0;
+      const all: T[] = [];
+      while (true) {
+        const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
+      }
+      return all;
+    }
+
+    const [pFiles, pEdges, pRoutes, pRoles] = await Promise.all([
+      fetchAllPages<DbFileRow>((from, to) =>
+        supabase
+          .from("files")
+          .select("id, path, name, extension, lines, fan_in, fan_out")
+          .eq("analysis_id", analysisId)
+          .range(from, to)
+      ),
+      fetchAllPages<DbEdgeRow>((from, to) =>
+        supabase
+          .from("edges")
+          .select(
+            "id, source_file_id, target_file_id, import_path, kind, is_resolved, unresolved_reason"
+          )
+          .eq("analysis_id", analysisId)
+          .range(from, to)
+      ),
+      fetchAllPages<DbRouteRow>((from, to) =>
+        supabase
+          .from("routes")
+          .select("id, file_id, path, method")
+          .eq("analysis_id", analysisId)
+          .range(from, to)
+      ),
+      fetchAllPages<DbRoleRow>((from, to) =>
+        supabase
+          .from("file_roles")
+          .select("id, file_id, role")
+          .eq("analysis_id", analysisId)
+          .range(from, to)
+      ),
+    ]);
+    dbFiles = pFiles;
+    dbEdges = pEdges;
+    dbRoutes = pRoutes;
+    dbFileRoles = pRoles;
+  }
+
+  const roleMapByFileId = new Map<string, string>();
+  for (const r of dbFileRoles) {
+    roleMapByFileId.set(r.file_id, r.role);
   }
 
   const fileMapById = new Map<string, ParsedFile>();
@@ -369,6 +580,7 @@ export async function loadStoredAnalysis(
       contentHash: "",
       fanIn: row.fan_in || 0,
       fanOut: row.fan_out || 0,
+      role: roleMapByFileId.get(row.id),
     };
 
     fileMapById.set(row.id, file);
@@ -404,11 +616,56 @@ export async function loadStoredAnalysis(
     ? (stats.skipped as ParseResult["skipped"])
     : [];
 
+  const parsedRoutes: ParsedRoute[] = [];
+  const statsRoutesMap = new Map<string, ParsedRoute>();
+  if (Array.isArray(stats.routes)) {
+    for (const r of stats.routes as ParsedRoute[]) {
+      statsRoutesMap.set(`${r.sourceFile}::${r.method}::${r.path}`, r);
+    }
+  }
+
+  if (dbRoutes && dbRoutes.length > 0) {
+    for (const r of dbRoutes) {
+      const file = fileMapById.get(r.file_id);
+      const sourceFile = file?.relativePath || "";
+      const fileName = (file?.name || "").toLowerCase();
+      // Exclude UI page files (page.tsx) so only API routes are displayed
+      if (
+        fileName.startsWith("page.") ||
+        sourceFile.endsWith("page.tsx") ||
+        sourceFile.endsWith("page.jsx") ||
+        sourceFile.endsWith("page.js")
+      ) {
+        continue;
+      }
+      const matched = statsRoutesMap.get(`${sourceFile}::${r.method}::${r.path}`);
+      parsedRoutes.push({
+        sourceFile,
+        path: r.path,
+        method: r.method,
+        line: matched?.line,
+      });
+    }
+  } else if (Array.isArray(stats.routes)) {
+    for (const r of stats.routes as ParsedRoute[]) {
+      if (
+        r.sourceFile.endsWith("page.tsx") ||
+        r.sourceFile.endsWith("page.jsx") ||
+        r.sourceFile.endsWith("page.js")
+      ) {
+        continue;
+      }
+      parsedRoutes.push(r);
+    }
+  }
+
   const parseResult: ParseResult = {
     root: "",
     parsedAt: analysis.created_at,
+    framework: (stats.framework as string) || undefined,
     files: parsedFiles,
     edges: parsedEdges,
+    routes: parsedRoutes,
     skipped,
     coverage,
   };
