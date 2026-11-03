@@ -135,13 +135,13 @@ export const CATEGORY_META: Record<string, { name: string; color: string }> = {
  * Retrieve the canonical taxonomy list for a given framework.
  */
 export function getFrameworkTaxonomy(framework?: string | null): readonly CategoryMeta[] {
-  if (!framework) return NEXTJS_TAXONOMY;
+  if (!framework) return GENERIC_TAXONOMY;
   const lower = framework.toLowerCase();
   if (lower.includes("nest")) return NESTJS_TAXONOMY;
   if (lower.includes("next")) return NEXTJS_TAXONOMY;
   if (lower.includes("express")) return EXPRESS_TAXONOMY;
   if (lower.includes("react")) return REACT_TAXONOMY;
-  return NEXTJS_TAXONOMY;
+  return GENERIC_TAXONOMY;
 }
 
 /**
@@ -172,79 +172,113 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
     return "config";
   }
 
-  // 2. Next.js Layouts (layout.tsx, layout.jsx, layout.js, layout.ts)
-  // Always layouts, never components or tests
-  if (
-    name === "layout.tsx" ||
-    name === "layout.jsx" ||
-    name === "layout.js" ||
-    name === "layout.ts"
-  ) {
-    return "layout";
+  const fw = (framework || "next").toLowerCase();
+
+  // NestJS conventions
+  if (fw.includes("nest")) {
+    if (name.endsWith(".controller.ts") || name.endsWith(".controller.js")) return "controller";
+    if (name.endsWith(".service.ts") || name.endsWith(".service.js")) return "service";
+    if (name.endsWith(".module.ts") || name.endsWith(".module.js")) return "module";
+    if (name.endsWith(".entity.ts") || name.endsWith(".entity.js")) return "entity";
+    if (name.endsWith(".dto.ts") || name.endsWith(".dto.js")) return "dto";
+    if (name.endsWith(".guard.ts") || name.endsWith(".guard.js")) return "guard";
+    if (name.endsWith(".pipe.ts") || name.endsWith(".pipe.js")) return "pipe";
+    if (name.endsWith(".interceptor.ts") || name.endsWith(".interceptor.js")) return "interceptor";
+    if (name.endsWith(".middleware.ts") || name.endsWith(".middleware.js")) return "middleware";
+    if (name.endsWith(".filter.ts") || name.endsWith(".filter.js")) return "filter";
   }
 
-  // 3. Next.js Loading & error UI
-  if (
-    name.startsWith("loading.") ||
-    name.startsWith("error.") ||
-    name.startsWith("global-error.") ||
-    name.startsWith("not-found.") ||
-    name.startsWith("template.") ||
-    name.startsWith("default.")
-  ) {
-    return "loading_error";
+  // Express conventions (singular and plural directory conventions)
+  if (fw.includes("express")) {
+    const segments = rel.replace(/\\/g, "/").split("/").slice(0, -1);
+    const hasDir = (...candidates: string[]) =>
+      segments.some((seg) => candidates.includes(seg));
+
+    if (hasDir("routes", "route") || name.endsWith(".route.js") || name.endsWith(".route.ts") || name.endsWith(".routes.js") || name.endsWith(".routes.ts")) return "route";
+    if (hasDir("controllers", "controller") || name.endsWith(".controller.js") || name.endsWith(".controller.ts") || name.endsWith(".controllers.js") || name.endsWith(".controllers.ts")) return "controller";
+    if (hasDir("services", "service") || name.endsWith(".service.js") || name.endsWith(".service.ts") || name.endsWith(".services.js") || name.endsWith(".services.ts")) return "service";
+    if (hasDir("models", "model") || name.endsWith(".model.js") || name.endsWith(".model.ts") || name.endsWith(".models.js") || name.endsWith(".models.ts")) return "model";
+    if (hasDir("middlewares", "middleware") || name.endsWith(".middleware.js") || name.endsWith(".middleware.ts") || name.endsWith(".middlewares.js") || name.endsWith(".middlewares.ts")) return "middleware";
+    if (hasDir("views", "view")) return "view";
+    if (hasDir("utils", "util", "helpers", "helper", "lib", "libs")) return "utility";
   }
 
-  // 4. Next.js Page routes
-  if (
-    (name.startsWith("page.") && (rel.includes("app/") || rel.includes("pages/"))) ||
-    ((rel.includes("pages/") || rel.startsWith("pages/")) &&
-      !rel.includes("pages/api/") &&
-      !name.startsWith("_"))
-  ) {
-    return "page";
-  }
+  // Next.js conventions (Rules 2–8 apply only to Next.js projects)
+  if (fw.includes("next")) {
+    // 2. Next.js Layouts (layout.tsx, layout.jsx, layout.js, layout.ts)
+    // Always layouts, never components or tests
+    if (
+      name === "layout.tsx" ||
+      name === "layout.jsx" ||
+      name === "layout.js" ||
+      name === "layout.ts"
+    ) {
+      return "layout";
+    }
 
-  // 5. Next.js API endpoints
-  if (
-    (name.startsWith("route.") && (rel.includes("app/") || rel.includes("pages/"))) ||
-    rel.includes("pages/api/")
-  ) {
-    return "api";
-  }
+    // 3. Next.js Loading & error UI
+    if (
+      name.startsWith("loading.") ||
+      name.startsWith("error.") ||
+      name.startsWith("global-error.") ||
+      name.startsWith("not-found.") ||
+      name.startsWith("template.") ||
+      name.startsWith("default.")
+    ) {
+      return "loading_error";
+    }
 
-  // 6. Middleware
-  if (
-    name === "middleware.ts" ||
-    name === "middleware.js" ||
-    rel.endsWith("/middleware.ts") ||
-    rel.endsWith("/middleware.js")
-  ) {
-    return "middleware";
-  }
+    // 4. Next.js Page routes
+    if (
+      (name.startsWith("page.") && (rel.includes("app/") || rel.includes("pages/"))) ||
+      ((rel.includes("pages/") || rel.startsWith("pages/")) &&
+        !rel.includes("pages/api/") &&
+        !name.startsWith("_"))
+    ) {
+      return "page";
+    }
 
-  // 7. Metadata files
-  if (
-    name.startsWith("sitemap.") ||
-    name.startsWith("robots.") ||
-    name.startsWith("manifest.") ||
-    name.startsWith("icon.") ||
-    name.startsWith("apple-icon.") ||
-    name.startsWith("opengraph-image.") ||
-    name.startsWith("twitter-image.") ||
-    name === "favicon.ico"
-  ) {
-    return "metadata";
-  }
+    // 5. Next.js API endpoints
+    if (
+      (name.startsWith("route.") && (rel.includes("app/") || rel.includes("pages/"))) ||
+      rel.includes("pages/api/")
+    ) {
+      return "api";
+    }
 
-  // 8. Instrumentation
-  if (
-    name === "instrumentation.ts" ||
-    name === "instrumentation.js" ||
-    rel.endsWith("/instrumentation.ts") ||
-    rel.endsWith("/instrumentation.js")
-  ) {
-    return "instrumentation";
+    // 6. Middleware
+    if (
+      name === "middleware.ts" ||
+      name === "middleware.js" ||
+      rel.endsWith("/middleware.ts") ||
+      rel.endsWith("/middleware.js")
+    ) {
+      return "middleware";
+    }
+
+    // 7. Metadata files
+    if (
+      name.startsWith("sitemap.") ||
+      name.startsWith("robots.") ||
+      name.startsWith("manifest.") ||
+      name.startsWith("icon.") ||
+      name.startsWith("apple-icon.") ||
+      name.startsWith("opengraph-image.") ||
+      name.startsWith("twitter-image.") ||
+      name === "favicon.ico"
+    ) {
+      return "metadata";
+    }
+
+    // 8. Instrumentation
+    if (
+      name === "instrumentation.ts" ||
+      name === "instrumentation.js" ||
+      rel.endsWith("/instrumentation.ts") ||
+      rel.endsWith("/instrumentation.js")
+    ) {
+      return "instrumentation";
+    }
   }
 
   // 9. Actual Test files (exclude fixtures, samples, templates, mock apps)
@@ -283,36 +317,12 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
     return file.role;
   }
 
-  const fw = (framework || "next").toLowerCase();
-
-  // NestJS conventions
-  if (fw.includes("nest")) {
-    if (name.endsWith(".controller.ts") || name.endsWith(".controller.js")) return "controller";
-    if (name.endsWith(".service.ts") || name.endsWith(".service.js")) return "service";
-    if (name.endsWith(".module.ts") || name.endsWith(".module.js")) return "module";
-    if (name.endsWith(".entity.ts") || name.endsWith(".entity.js")) return "entity";
-    if (name.endsWith(".dto.ts") || name.endsWith(".dto.js")) return "dto";
-    if (name.endsWith(".guard.ts")) return "guard";
-    if (name.endsWith(".pipe.ts")) return "pipe";
-  }
-
-  // Express conventions (singular and plural directory conventions)
-  if (fw.includes("express")) {
-    const segments = rel.replace(/\\/g, "/").split("/").slice(0, -1);
-    const hasDir = (...candidates: string[]) =>
-      segments.some((seg) => candidates.includes(seg));
-
-    if (hasDir("routes", "route") || name.endsWith(".route.js") || name.endsWith(".route.ts") || name.endsWith(".routes.js") || name.endsWith(".routes.ts")) return "route";
-    if (hasDir("controllers", "controller") || name.endsWith(".controller.js") || name.endsWith(".controller.ts") || name.endsWith(".controllers.js") || name.endsWith(".controllers.ts")) return "controller";
-    if (hasDir("services", "service") || name.endsWith(".service.js") || name.endsWith(".service.ts") || name.endsWith(".services.js") || name.endsWith(".services.ts")) return "service";
-    if (hasDir("models", "model") || name.endsWith(".model.js") || name.endsWith(".model.ts") || name.endsWith(".models.js") || name.endsWith(".models.ts")) return "model";
-    if (hasDir("middlewares", "middleware") || name.endsWith(".middleware.js") || name.endsWith(".middleware.ts") || name.endsWith(".middlewares.js") || name.endsWith(".middlewares.ts")) return "middleware";
-    if (hasDir("views", "view")) return "view";
-    if (hasDir("utils", "util", "helpers", "helper", "lib", "libs")) return "utility";
-  }
 
   // Next.js Server actions
-  if (name.endsWith(".action.ts") || name.endsWith(".actions.ts") || rel.includes("/actions/")) {
+  if (
+    fw.includes("next") &&
+    (name.endsWith(".action.ts") || name.endsWith(".actions.ts") || rel.includes("/actions/"))
+  ) {
     return "server_action";
   }
 
@@ -337,7 +347,7 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
     return "component";
   }
 
-  return "unclassified";
+  return fw.includes("next") ? "unclassified" : "other";
 }
 
 /**

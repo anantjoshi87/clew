@@ -22,22 +22,28 @@ const HTTP_METHODS = new Set([
   "OPTIONS",
 ]);
 
-function normalizeAppRoutePattern(relPath: string, fileName: string): string {
+function normalizeAppRoutePattern(relPath: string, fileName: string): string | null {
   // Normalize path separators
   const normalized = relPath.replace(/\\/g, "/");
-  let appIdx = -1;
+  let afterApp: string;
   if (normalized.startsWith("app/")) {
-    appIdx = 0;
+    afterApp = normalized.slice(4);
   } else {
-    const slashIdx = normalized.indexOf("/app/");
-    if (slashIdx !== -1) {
-      appIdx = slashIdx + 1;
-    }
+    const idx = normalized.indexOf("/app/");
+    if (idx === -1) return null;
+    afterApp = normalized.slice(idx + 5);
   }
-  if (appIdx === -1) return "/";
+
+  if (
+    fileName.startsWith("_") ||
+    fileName.startsWith("(.)") ||
+    fileName.startsWith("(..)") ||
+    fileName.startsWith("(...)")
+  ) {
+    return null;
+  }
 
   // Directory between 'app/' and the filename
-  const afterApp = normalized.slice(appIdx + 4);
   const dirPortion = afterApp.endsWith(`/${fileName}`)
     ? afterApp.slice(0, -fileName.length - 1)
     : afterApp === fileName
@@ -47,37 +53,63 @@ function normalizeAppRoutePattern(relPath: string, fileName: string): string {
   if (!dirPortion) return "/";
 
   const rawSegments = dirPortion.split("/").filter(Boolean);
-  const segments = rawSegments.filter((seg) => {
+  const segments: string[] = [];
+
+  for (const seg of rawSegments) {
+    // Private folder: opts out of routing entirely
+    if (seg.startsWith("_")) return null;
+
+    // Intercepting route marker: cannot emit an exact route pattern
+    if (
+      seg.startsWith("(.)") ||
+      seg.startsWith("(..)") ||
+      seg.startsWith("(...)")
+    ) {
+      return null;
+    }
+
     // Route groups: (group) -> omitted from URL path
-    if (seg.startsWith("(") && seg.endsWith(")")) return false;
+    if (seg.startsWith("(") && seg.endsWith(")")) continue;
+
     // Parallel route slots: @slot -> omitted from URL path
-    if (seg.startsWith("@")) return false;
-    // Intercepting route markers like (.)photo or (..)photo -> omitted from URL path
-    if (seg.startsWith("(.)") || seg.startsWith("(..)")) return false;
-    return true;
-  });
+    if (seg.startsWith("@")) continue;
+
+    segments.push(seg);
+  }
 
   return segments.length === 0 ? "/" : "/" + segments.join("/");
 }
 
-function normalizePagesRoutePattern(relPath: string): string {
+function normalizePagesRoutePattern(relPath: string): string | null {
   const normalized = relPath.replace(/\\/g, "/");
-  let pagesIdx = -1;
-  if (normalized.startsWith("pages/")) {
-    pagesIdx = 0;
-  } else {
-    const slashIdx = normalized.indexOf("/pages/");
-    if (slashIdx !== -1) {
-      pagesIdx = slashIdx + 1;
-    }
-  }
-  if (pagesIdx === -1) return "/";
 
-  let afterPages = normalized.slice(pagesIdx + 6);
+
+  let afterPages: string;
+  if (normalized.startsWith("pages/")) {
+    afterPages = normalized.slice(6);
+  } else {
+    const idx = normalized.indexOf("/pages/");
+    if (idx === -1) return null;
+    afterPages = normalized.slice(idx + 7);
+  }
+
   // Remove extension
   const dotIdx = afterPages.lastIndexOf(".");
   if (dotIdx !== -1) {
     afterPages = afterPages.slice(0, dotIdx);
+  }
+
+  // Check segments for private folders/files starting with underscore or intercepting markers
+  const rawSegments = afterPages.split("/").filter(Boolean);
+  for (const seg of rawSegments) {
+    if (
+      seg.startsWith("_") ||
+      seg.startsWith("(.)") ||
+      seg.startsWith("(..)") ||
+      seg.startsWith("(...)")
+    ) {
+      return null;
+    }
   }
 
   // Remove /index or index
@@ -130,15 +162,23 @@ export const nextjsAdapter: FrameworkAdapter = {
       return true;
     }
 
+    const hasPackageJson = Boolean(context.packageJson);
+
     for (const rel of context.relativePaths) {
-      const lower = rel.toLowerCase();
+      const lower = rel.toLowerCase().replace(/\\/g, "/");
       if (
         lower.startsWith("next.config.") ||
-        lower.includes("/next.config.") ||
-        lower.startsWith("src/app/") ||
-        lower.startsWith("app/") ||
-        lower.startsWith("src/pages/") ||
-        lower.startsWith("pages/")
+        lower.includes("/next.config.")
+      ) {
+        return true;
+      }
+
+      if (
+        !hasPackageJson &&
+        (lower.startsWith("src/app/") ||
+          lower.startsWith("app/") ||
+          lower.startsWith("src/pages/") ||
+          lower.startsWith("pages/"))
       ) {
         return true;
       }
@@ -327,6 +367,7 @@ export const nextjsAdapter: FrameworkAdapter = {
 
     if (isAppRoute && sourceFile) {
       const pattern = normalizeAppRoutePattern(file.relativePath, file.name);
+      if (!pattern) return routes;
       const emitted = new Map<string, number | undefined>();
 
       // 1. Exported functions
@@ -383,6 +424,7 @@ export const nextjsAdapter: FrameworkAdapter = {
 
     if (isPagesApi) {
       const pattern = normalizePagesRoutePattern(file.relativePath);
+      if (!pattern) return routes;
       routes.push({
         sourceFile: file.relativePath,
         path: pattern,
