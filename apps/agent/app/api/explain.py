@@ -146,6 +146,7 @@ def explain_file_traced(
             target=file_path,
             content_hash=content_hash,
             file_id=file_id,
+            analysis_id=analysis_id,
             supabase_client=supabase_client,
         )
         if cached is not None:
@@ -210,6 +211,7 @@ def explain_folder_traced(
             target_type="folder",
             target=folder_path,
             content_hash=content_hash,
+            analysis_id=analysis_id,
             supabase_client=supabase_client,
         )
         if cached is not None:

@@ -346,6 +346,8 @@ export function RightPane({
         lines: selectedFile.lines,
         imports: dependencies.map((d) => d.relativePath),
         importedBy: dependents.map((d) => d.relativePath),
+        fileId: selectedFile.id,
+        analysisId: analysisId,
       })
         .then((res) => {
           if (res?.role) {
@@ -362,7 +364,7 @@ export function RightPane({
           classifyingPathsRef.current.delete(path);
         });
     }
-  }, [selectedFile, detectedFramework, aiRoles, dependencies, dependents]);
+  }, [selectedFile, detectedFramework, aiRoles, dependencies, dependents, analysisId]);
 
   // Active explanation target
   const activeTargetKey = selectedFile
@@ -390,6 +392,7 @@ export function RightPane({
           const res = await explainTargetAction({
             analysisId: analysisId || "default",
             type: "file",
+            fileId: selectedFile.id,
             targetPath: selectedFile.relativePath,
             contentHash:
               selectedFile.contentHash ||
@@ -410,11 +413,12 @@ export function RightPane({
             setTracingActive(res.tracingActive);
           }
         } else if (selectedFolderNode) {
+          const folderPersistentKey = `${analysisId || "default"}:folder:${selectedFolderNode.folder}:${folderContentHash}`;
           const res = await explainTargetAction({
             analysisId: analysisId || "default",
             type: "folder",
             targetPath: selectedFolderNode.folder,
-            contentHash: folderContentHash,
+            contentHash: folderPersistentKey,
             files: selectedFolderNode.files.map((f) => ({
               path: f.relativePath,
               role: aiRoles[f.path] || f.role,

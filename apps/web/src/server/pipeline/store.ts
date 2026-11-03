@@ -575,6 +575,7 @@ export async function loadStoredAnalysis(
       : "";
 
     const file: ParsedFile = {
+      id: row.id,
       path: row.path,
       relativePath: row.path,
       folder,

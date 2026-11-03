@@ -24,6 +24,8 @@ export interface ParsedEdge {
 }
 
 export interface ParsedFile {
+  /** Database ID of the file record when loaded from storage. */
+  id?: string;
   /** Absolute path to the file. */
   path: string;
   /** Path relative to the repository root, used as the stable identifier. */
