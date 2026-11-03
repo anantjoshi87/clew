@@ -8,7 +8,10 @@
     "dev": "concurrently \"npm run dev:web\" \"npm run dev:agent\"",
     "dev:web": "npm run dev --workspace=@clew/web",
     "dev:agent": "cd apps/agent && uv run uvicorn app.main:app --reload --port 8000",
-    "build:web": "npm run build --workspace=@clew/web"
+    "build:web": "npm run build --workspace=@clew/web",
+    "build": "npm run build:web",
+    "lint:web": "npm run lint --workspace=@clew/web",
+    "lint": "npm run lint:web"
   },
   "devDependencies": {
     "concurrently": "^10.0.6"
