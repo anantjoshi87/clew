@@ -164,7 +164,7 @@ export function extractModuleExports(sourceFile: SourceFile): string[] {
   // ES Named Exports
   for (const exp of sourceFile.getExportDeclarations()) {
     for (const named of exp.getNamedExports()) {
-      names.add(named.getName());
+      names.add(named.getAliasNode()?.getText() ?? named.getName());
     }
   }
 

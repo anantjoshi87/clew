@@ -319,7 +319,9 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
   // Hooks
   if (
     name.startsWith("use-") ||
-    (name.startsWith("use") && name.length > 3 && name[3] === name[3].toUpperCase()) ||
+    (file.name.startsWith("use") &&
+      file.name.length > 3 &&
+      file.name[3] === file.name[3].toUpperCase()) ||
     rel.includes("/hooks/")
   ) {
     return "hook";

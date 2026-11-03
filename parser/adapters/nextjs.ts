@@ -25,7 +25,15 @@ const HTTP_METHODS = new Set([
 function normalizeAppRoutePattern(relPath: string, fileName: string): string {
   // Normalize path separators
   const normalized = relPath.replace(/\\/g, "/");
-  const appIdx = normalized.indexOf("app/");
+  let appIdx = -1;
+  if (normalized.startsWith("app/")) {
+    appIdx = 0;
+  } else {
+    const slashIdx = normalized.indexOf("/app/");
+    if (slashIdx !== -1) {
+      appIdx = slashIdx + 1;
+    }
+  }
   if (appIdx === -1) return "/";
 
   // Directory between 'app/' and the filename
@@ -54,7 +62,15 @@ function normalizeAppRoutePattern(relPath: string, fileName: string): string {
 
 function normalizePagesRoutePattern(relPath: string): string {
   const normalized = relPath.replace(/\\/g, "/");
-  const pagesIdx = normalized.indexOf("pages/");
+  let pagesIdx = -1;
+  if (normalized.startsWith("pages/")) {
+    pagesIdx = 0;
+  } else {
+    const slashIdx = normalized.indexOf("/pages/");
+    if (slashIdx !== -1) {
+      pagesIdx = slashIdx + 1;
+    }
+  }
   if (pagesIdx === -1) return "/";
 
   let afterPages = normalized.slice(pagesIdx + 6);
@@ -276,10 +292,10 @@ export const nextjsAdapter: FrameworkAdapter = {
 
     // 11. Hooks
     if (
-      (name.startsWith("use-") ||
-        (name.startsWith("use") &&
-          name.length > 3 &&
-          name[3] === name[3].toUpperCase())) ||
+      name.startsWith("use-") ||
+      (file.name.startsWith("use") &&
+        file.name.length > 3 &&
+        file.name[3] === file.name[3].toUpperCase()) ||
       rel.includes("/hooks/")
     ) {
       return { ...file, role: "hook" };
@@ -339,7 +355,7 @@ export const nextjsAdapter: FrameworkAdapter = {
       // 3. Export declarations (e.g. export { GET, POST })
       for (const exp of sourceFile.getExportDeclarations()) {
         for (const named of exp.getNamedExports()) {
-          const expName = named.getName();
+          const expName = named.getAliasNode()?.getText() ?? named.getName();
           if (HTTP_METHODS.has(expName)) {
             if (!emitted.has(expName)) {
               emitted.set(expName, named.getStartLineNumber());

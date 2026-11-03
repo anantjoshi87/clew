@@ -310,7 +310,7 @@ export async function storeAnalysisResult({
 
   const framework = parseResult.framework ?? detectFramework(edges, files);
   const routesCount =
-    parseResult.routes && parseResult.routes.length > 0
+    parseResult.routes !== undefined
       ? parseResult.routes.length
       : countRoutes(framework, files);
   const insights = computeInsights(edges, files, framework);
@@ -527,6 +527,7 @@ export async function loadStoredAnalysis(
           .from("files")
           .select("id, path, name, extension, lines, fan_in, fan_out")
           .eq("analysis_id", analysisId)
+          .order("id", { ascending: true })
           .range(from, to)
       ),
       fetchAllPages<DbEdgeRow>((from, to) =>
@@ -536,6 +537,7 @@ export async function loadStoredAnalysis(
             "id, source_file_id, target_file_id, import_path, kind, is_resolved, unresolved_reason"
           )
           .eq("analysis_id", analysisId)
+          .order("id", { ascending: true })
           .range(from, to)
       ),
       fetchAllPages<DbRouteRow>((from, to) =>
@@ -543,6 +545,7 @@ export async function loadStoredAnalysis(
           .from("routes")
           .select("id, file_id, path, method")
           .eq("analysis_id", analysisId)
+          .order("id", { ascending: true })
           .range(from, to)
       ),
       fetchAllPages<DbRoleRow>((from, to) =>
@@ -550,6 +553,7 @@ export async function loadStoredAnalysis(
           .from("file_roles")
           .select("id, file_id, role")
           .eq("analysis_id", analysisId)
+          .order("id", { ascending: true })
           .range(from, to)
       ),
     ]);

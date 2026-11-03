@@ -81,11 +81,6 @@ export async function runPipeline(
           return initialToken;
         }
       },
-      global: {
-        headers: initialToken
-          ? { Authorization: `Bearer ${initialToken}` }
-          : undefined,
-      },
     });
   }
 
