@@ -71,17 +71,20 @@ export async function runPipeline(
   if (getAccessToken) {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
+    const initialToken = await getAccessToken().catch(() => null);
     supabase = createSupabaseClient(supabaseUrl, supabaseKey, {
-      accessToken: getAccessToken,
-      global: {
-        fetch: async (url, fetchOptions = {}) => {
+      accessToken: async () => {
+        try {
           const token = await getAccessToken();
-          const headers = new Headers(fetchOptions.headers);
-          if (token) {
-            headers.set("Authorization", `Bearer ${token}`);
-          }
-          return fetch(url, { ...fetchOptions, headers });
-        },
+          return token ?? initialToken;
+        } catch {
+          return initialToken;
+        }
+      },
+      global: {
+        headers: initialToken
+          ? { Authorization: `Bearer ${initialToken}` }
+          : undefined,
       },
     });
   }
@@ -130,7 +133,22 @@ export async function runPipeline(
       "analyzing"
     );
 
-    const parseResult = parse(extractDir);
+    let lastProgressTime = 0;
+    const parseResult = await parse(extractDir, {
+      onProgress: async ({ parsedFiles, totalFiles, resolvedEdges }) => {
+        const now = Date.now();
+        if (now - lastProgressTime > 500 || parsedFiles === totalFiles) {
+          lastProgressTime = now;
+          await updateAnalysisStage(
+            supabase,
+            analysisId,
+            "parse",
+            `Parsing AST: ${parsedFiles.toLocaleString()} of ${totalFiles.toLocaleString()} files (${resolvedEdges.toLocaleString()} edges resolved)...`,
+            "analyzing"
+          );
+        }
+      },
+    });
 
     // ── STAGE 4: store ────────────────────────────────────────────────────────
     currentStage = "store";
@@ -138,7 +156,7 @@ export async function runPipeline(
       supabase,
       analysisId,
       "store",
-      `Storing ${parseResult.files.length} files and ${parseResult.edges.length} edges in database...`,
+      `Storing ${parseResult.files.length.toLocaleString()} files and ${parseResult.edges.length.toLocaleString()} edges in database...`,
       "analyzing"
     );
 

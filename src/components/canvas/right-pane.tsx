@@ -16,11 +16,12 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ParsedFile, ParsedEdge, CoverageSummary } from "../../../parser/types";
+import type { ParsedFile, ParsedEdge, CoverageSummary, ParsedRoute } from "../../../parser/types";
 import type { FoldedNode } from "@/lib/graph/types";
 import { DeleteRepoButton } from "@/components/dashboard/delete-repo-button";
 import { categorizeFile, CATEGORY_META, getFileCategories } from "@/lib/categories";
 import { detectFramework, countRoutes } from "@/lib/framework";
+import { RoutesTable } from "./routes-table";
 import {
   X,
   ArrowDownLeft,
@@ -43,6 +44,8 @@ export interface RightPaneProps {
   repoUrl?: string | null;
   files: ParsedFile[];
   edges: ParsedEdge[];
+  routes?: ParsedRoute[];
+  framework?: string;
   coverage?: CoverageSummary;
   foldedNodes?: FoldedNode[];
   selectedId: string | null;
@@ -60,6 +63,8 @@ export function RightPane({
   repoUrl,
   files,
   edges,
+  routes = [],
+  framework,
   coverage,
   foldedNodes = [],
   selectedId,
@@ -95,19 +100,36 @@ export function RightPane({
 
   // Detected framework
   const detectedFramework = useMemo(() => {
-    return detectFramework(edges, files);
-  }, [edges, files]);
+    return framework || detectFramework(edges, files);
+  }, [framework, edges, files]);
 
-  // Routes count derived from framework conventions
+  // Active routes list
+  const activeRoutes = useMemo(() => {
+    return routes ?? [];
+  }, [routes]);
+
+  // Routes count derived from extracted routes or conventions
   const routesCount = useMemo(() => {
+    if (activeRoutes.length > 0) return activeRoutes.length;
     return countRoutes(detectedFramework, files);
-  }, [detectedFramework, files]);
+  }, [activeRoutes, detectedFramework, files]);
 
   // Selected file (if a file is selected)
   const selectedFile = useMemo(() => {
     if (!selectedId) return null;
     return fileByPath.get(selectedId) ?? null;
   }, [selectedId, fileByPath]);
+
+  // Routes defined specifically by the selected file
+  const selectedFileRoutes = useMemo(() => {
+    if (!selectedFile) return [];
+    return activeRoutes.filter(
+      (r) =>
+        r.sourceFile === selectedFile.relativePath ||
+        r.sourceFile === selectedFile.path ||
+        selectedFile.path.endsWith(r.sourceFile)
+    );
+  }, [selectedFile, activeRoutes]);
 
   // Selected folder node (if a folder is selected)
   const selectedFolderNode = useMemo(() => {
@@ -624,6 +646,30 @@ export function RightPane({
                   </div>
                 </div>
 
+                {/* Routes defined in this file */}
+                {selectedFileRoutes.length > 0 && (
+                  <div className="space-y-1 rounded border border-blue-500/30 bg-blue-500/5 p-2 font-mono">
+                    <span className="text-[10px] uppercase font-semibold text-blue-600 dark:text-blue-400 block tracking-wider">
+                      Routes defined ({selectedFileRoutes.length})
+                    </span>
+                    <div className="space-y-1 pt-0.5">
+                      {selectedFileRoutes.map((r, rIdx) => (
+                        <div
+                          key={rIdx}
+                          className="flex items-center gap-1.5 text-xs truncate"
+                        >
+                          <span className="text-[10px] font-semibold px-1 py-0.2 rounded bg-muted/60 text-foreground border border-border shrink-0">
+                            {r.method}
+                          </span>
+                          <span className="truncate text-foreground font-medium">
+                            {r.path}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Graph Traversal Actions: Blast radius & Dependency chain */}
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                   <button
@@ -946,6 +992,15 @@ export function RightPane({
 
                 {/* Insights panel (rendered exclusively in repository resting state) */}
                 {renderInsightsPanel()}
+
+                {/* Routes Table (shows methods and exact patterns) */}
+                <RoutesTable
+                  routes={activeRoutes}
+                  hoveredId={hoveredId}
+                  selectedId={selectedId}
+                  onSelectFile={onSelectFile}
+                  onHoverId={onHoverId}
+                />
 
                 {/* Ranked List 1: Most Depended On */}
                 <div className="space-y-1.5">
