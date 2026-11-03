@@ -234,8 +234,11 @@ export function RightPane({
 
   // Count of how many files no convention could identify
   const unidentifiedCount = useMemo(() => {
-    return files.filter((f) => categorizeFile(f) === "other").length;
-  }, [files]);
+    return files.filter((f) => {
+      const cat = categorizeFile(f, detectedFramework);
+      return cat === "other" || cat === "unclassified";
+    }).length;
+  }, [files, detectedFramework]);
 
   // Categories breakdown for folder if folder is selected
   const folderCategories = useMemo(() => {

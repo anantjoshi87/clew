@@ -122,13 +122,26 @@ export const nestjsAdapter: FrameworkAdapter = {
           classPrefix = (firstArg as StringLiteral).getLiteralValue();
         } else if (firstArg.getKind() === SyntaxKind.ObjectLiteralExpression) {
           const obj = firstArg as ObjectLiteralExpression;
-          const pathProp = obj.getProperty("path");
-          if (pathProp && pathProp.getKind() === SyntaxKind.PropertyAssignment) {
-            const init = pathProp.asKindOrThrow(SyntaxKind.PropertyAssignment).getInitializer();
-            if (init && init.getKind() === SyntaxKind.StringLiteral) {
-              classPrefix = (init as StringLiteral).getLiteralValue();
+          const hasSpread = obj
+            .getProperties()
+            .some((p) => p.getKind() === SyntaxKind.SpreadAssignment);
+
+          if (hasSpread) {
+            classPrefix = null;
+          } else {
+            const pathProp = obj.getProperty("path");
+            if (!pathProp) {
+              classPrefix = "";
+            } else if (pathProp.getKind() === SyntaxKind.PropertyAssignment) {
+              const init = pathProp.asKindOrThrow(SyntaxKind.PropertyAssignment).getInitializer();
+              if (init && init.getKind() === SyntaxKind.StringLiteral) {
+                classPrefix = (init as StringLiteral).getLiteralValue();
+              } else {
+                // Dynamic path object property: cannot be recovered without inference
+                classPrefix = null;
+              }
             } else {
-              // Dynamic path object property: cannot be recovered without inference
+              // path property is not a PropertyAssignment (e.g. shorthand { path })
               classPrefix = null;
             }
           }
