@@ -4,13 +4,68 @@ The cache read occurs INSIDE the traced call so that cache hits appear
 in LangSmith traces as recorded runs containing zero model calls and zero tokens.
 """
 
+from collections.abc import AsyncIterator
 from typing import Any
 from langsmith import traceable
 from supabase import Client
 
 from ..core.client import ai_client
-from ..core.config import ALLOWED_NON_STRUCTURAL_ROLES, PINNED_MODEL
+from ..core.config import ALLOWED_NON_STRUCTURAL_ROLES, PINNED_MODEL, is_tracing_configured
 from ..db.cache import get_cached_explanation, set_cached_explanation
+
+
+async def get_repo_name(
+    analysis_id: str,
+    supabase_client: Client | None,
+    provided_repo_name: str | None,
+) -> str:
+    """Resolve repository name from payload or fetch from analyses table in Supabase."""
+    if provided_repo_name and provided_repo_name.strip():
+        return provided_repo_name.strip()
+    if supabase_client and analysis_id and analysis_id != "default":
+        try:
+            res = (
+                supabase_client.from_("analyses")
+                .select("projects(name, repo_url)")
+                .eq("id", analysis_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data and len(res.data) > 0:
+                proj = res.data[0].get("projects") or {}
+                name = proj.get("name") or proj.get("repo_url")
+                if name:
+                    return str(name).strip()
+        except Exception:
+            pass
+    return "repository"
+
+
+def get_repo_name_sync(
+    analysis_id: str,
+    supabase_client: Client | None,
+    provided_repo_name: str | None,
+) -> str:
+    """Synchronously resolve repository name from payload or fetch from analyses table."""
+    if provided_repo_name and provided_repo_name.strip():
+        return provided_repo_name.strip()
+    if supabase_client and analysis_id and analysis_id != "default":
+        try:
+            res = (
+                supabase_client.from_("analyses")
+                .select("projects(name, repo_url)")
+                .eq("id", analysis_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data and len(res.data) > 0:
+                proj = res.data[0].get("projects") or {}
+                name = proj.get("name") or proj.get("repo_url")
+                if name:
+                    return str(name).strip()
+        except Exception:
+            pass
+    return "repository"
 
 
 def build_file_prompt(
@@ -19,19 +74,22 @@ def build_file_prompt(
     role: str | None,
     dependencies: list[str],
     dependents: list[str],
+    repo_name: str = "repository",
 ) -> str:
     """Build prompt for explaining a file within the context of its real neighbours."""
     deps_formatted = "\n".join(f"- {d}" for d in dependencies) if dependencies else "(none)"
     dep_by_formatted = "\n".join(f"- {d}" for d in dependents) if dependents else "(none)"
 
-    return f"""You are a code architecture explainer for Clew.
+    return f"""You are explaining a file or folder inside the target GitHub repository `{repo_name}`.
 Explain what the target file does strictly in the context of its real neighbours (the files it imports and the files that import it).
 
-Formatting rules:
+Formatting & grounding rules:
 - Format in 1-2 dense, readable paragraphs.
-- Permitted formatting: inline code (e.g. `path/file.ts`), bold (e.g. **important**), and bullet lists (e.g. - item).
+- Permitted formatting: inline code (e.g. `path/to/file.tsx`), bold (e.g. **important**), and bullet lists (e.g. - item).
 - Absolutely NO headings (#, ##, ###). The pane is narrow and headings break prose into fragments.
 - No stray backticks, asterisks, or hash symbols.
+- Every file path you reference MUST be wrapped in single backticks (`path/to/file.tsx`) and MUST include its exact full path and file extension (`.ts`, `.tsx`, `.js`, etc.) exactly as listed in the provided files/neighbors list. Never strip file extensions and never bold file paths.
+- Only describe relationships present in the provided files and import edges. Never claim a config file points to a file unless an explicit import edge exists between them in the input.
 - You may ONLY mention file paths that are provided below in the target or neighbours. Never invent connections or files.
 
 Target file: {file_path}
@@ -51,6 +109,7 @@ def build_folder_prompt(
     files: list[dict[str, Any]],
     incoming_dependencies: list[str],
     outgoing_dependencies: list[str],
+    repo_name: str = "repository",
 ) -> str:
     """Build prompt for explaining a folded folder as an architectural module."""
     files_summary = "\n".join(
@@ -68,15 +127,17 @@ def build_folder_prompt(
         else "(none)"
     )
 
-    return f"""You are a code architecture explainer for Clew.
+    return f"""You are explaining a file or folder inside the target GitHub repository `{repo_name}`.
 Explain this folded folder: what is in here, and why does so much point at it.
 Your answer must be about the folder as a coherent architectural module, NOT a summary of one file in it.
 
-Formatting rules:
+Formatting & grounding rules:
 - Format in 1-2 dense, readable paragraphs.
-- Permitted formatting: inline code (e.g. `src/utils`), bold (e.g. **folder**), and bullet lists (e.g. - item).
+- Permitted formatting: inline code (e.g. `path/to/file.tsx`), bold (e.g. **core module**), and bullet lists (e.g. - item).
 - Absolutely NO headings (#, ##, ###).
 - No stray backticks, asterisks, or hash symbols.
+- Every file path you reference MUST be wrapped in single backticks (`path/to/file.tsx`) and MUST include its exact full path and file extension (`.ts`, `.tsx`, `.js`, etc.) exactly as listed in the provided files/neighbors list. Never strip file extensions and never bold file paths.
+- Only describe relationships present in the provided files and import edges. Never claim a config file points to a file unless an explicit import edge exists between them in the input.
 - Explain what capability this folder provides to the rest of the application and why external files depend on it.
 
 Folder: {folder_path} (contains {len(files)} files)
@@ -99,8 +160,7 @@ def build_classify_prompt(
     imported_by: list[str],
 ) -> str:
     """Build prompt to classify files no adapter could identify into non-structural roles."""
-    return f"""You are a code classifier for Clew.
-Assign a single role to this file based on its path and imports.
+    return f"""Assign a single role to this file based on its path and imports.
 Allowed roles (YOU MUST CHOOSE EXACTLY ONE):
 - service
 - repository
@@ -122,6 +182,185 @@ Imported by: {imported_by[:15]}
 
 
 @traceable(name="explain_file", run_type="chain")
+async def explain_file_stream(
+    analysis_id: str,
+    file_path: str,
+    content_hash: str,
+    lines: int,
+    role: str | None,
+    dependencies: list[str],
+    dependents: list[str],
+    file_id: str | None = None,
+    organization_id: str | None = None,
+    supabase_client: Client | None = None,
+    bypass_cache: bool = False,
+    repo_name: str | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Explain a file with SSE streaming. Cache read happens INSIDE the traced call."""
+    org_id = organization_id or "default"
+
+    # 1. The cache read happens inside the traced call unless bypassed
+    if not bypass_cache:
+        cached = get_cached_explanation(
+            organization_id=org_id,
+            model=PINNED_MODEL,
+            target_type="file",
+            target=file_path,
+            content_hash=content_hash,
+            file_id=file_id,
+            analysis_id=analysis_id,
+            supabase_client=supabase_client,
+        )
+        if cached is not None:
+            yield {
+                "event": "cached",
+                "data": {
+                    "token": cached,
+                    "content": cached,
+                    "cached": True,
+                    "model": PINNED_MODEL,
+                    "hash": content_hash,
+                    "traced": is_tracing_configured(),
+                    "is_stale": False,
+                },
+            }
+            return
+
+    # 2. Cache miss: stream from model inside traced context
+    target_repo = await get_repo_name(analysis_id, supabase_client, repo_name)
+    prompt = build_file_prompt(
+        file_path=file_path,
+        lines=lines,
+        role=role,
+        dependencies=dependencies,
+        dependents=dependents,
+        repo_name=target_repo,
+    )
+    accumulated: list[str] = []
+    async for chunk in ai_client.astream(prompt):
+        text = str(chunk.content) if chunk.content else ""
+        if text:
+            accumulated.append(text)
+            yield {
+                "event": "token",
+                "data": {"token": text},
+            }
+
+    full_content = "".join(accumulated).strip()
+
+    # 3. Cache write
+    set_cached_explanation(
+        organization_id=org_id,
+        model=PINNED_MODEL,
+        target_type="file",
+        target=file_path,
+        content_hash=content_hash,
+        content=full_content,
+        analysis_id=analysis_id,
+        file_id=file_id,
+        supabase_client=supabase_client,
+    )
+
+    yield {
+        "event": "meta",
+        "data": {
+            "cached": False,
+            "model": PINNED_MODEL,
+            "hash": content_hash,
+            "traced": is_tracing_configured(),
+            "is_stale": False,
+        },
+    }
+
+
+@traceable(name="explain_folder", run_type="chain")
+async def explain_folder_stream(
+    analysis_id: str,
+    folder_path: str,
+    content_hash: str,
+    files: list[dict[str, Any]],
+    incoming_dependencies: list[str],
+    outgoing_dependencies: list[str],
+    organization_id: str | None = None,
+    supabase_client: Client | None = None,
+    bypass_cache: bool = False,
+    repo_name: str | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Explain a folded folder with SSE streaming. Cache read happens INSIDE the traced call."""
+    org_id = organization_id or "default"
+
+    # 1. The cache read happens inside the traced call unless bypassed
+    if not bypass_cache:
+        cached = get_cached_explanation(
+            organization_id=org_id,
+            model=PINNED_MODEL,
+            target_type="folder",
+            target=folder_path,
+            content_hash=content_hash,
+            analysis_id=analysis_id,
+            supabase_client=supabase_client,
+        )
+        if cached is not None:
+            yield {
+                "event": "cached",
+                "data": {
+                    "token": cached,
+                    "content": cached,
+                    "cached": True,
+                    "model": PINNED_MODEL,
+                    "hash": content_hash,
+                    "traced": is_tracing_configured(),
+                    "is_stale": False,
+                },
+            }
+            return
+
+    # 2. Cache miss: stream from model inside traced context
+    target_repo = await get_repo_name(analysis_id, supabase_client, repo_name)
+    prompt = build_folder_prompt(
+        folder_path=folder_path,
+        files=files,
+        incoming_dependencies=incoming_dependencies,
+        outgoing_dependencies=outgoing_dependencies,
+        repo_name=target_repo,
+    )
+    accumulated: list[str] = []
+    async for chunk in ai_client.astream(prompt):
+        text = str(chunk.content) if chunk.content else ""
+        if text:
+            accumulated.append(text)
+            yield {
+                "event": "token",
+                "data": {"token": text},
+            }
+
+    full_content = "".join(accumulated).strip()
+
+    # 3. Cache write
+    set_cached_explanation(
+        organization_id=org_id,
+        model=PINNED_MODEL,
+        target_type="folder",
+        target=folder_path,
+        content_hash=content_hash,
+        content=full_content,
+        analysis_id=analysis_id,
+        supabase_client=supabase_client,
+    )
+
+    yield {
+        "event": "meta",
+        "data": {
+            "cached": False,
+            "model": PINNED_MODEL,
+            "hash": content_hash,
+            "traced": is_tracing_configured(),
+            "is_stale": False,
+        },
+    }
+
+
+@traceable(name="explain_file", run_type="chain")
 def explain_file_traced(
     analysis_id: str,
     file_path: str,
@@ -134,6 +373,7 @@ def explain_file_traced(
     organization_id: str | None = None,
     supabase_client: Client | None = None,
     bypass_cache: bool = False,
+    repo_name: str | None = None,
 ) -> dict[str, Any]:
     """Explain a file. Cache read happens INSIDE the traced call."""
     org_id = organization_id or "default"
@@ -158,12 +398,14 @@ def explain_file_traced(
             }
 
     # 2. Cache miss: invoke pinned model
+    target_repo = get_repo_name_sync(analysis_id, supabase_client, repo_name)
     prompt = build_file_prompt(
         file_path=file_path,
         lines=lines,
         role=role,
         dependencies=dependencies,
         dependents=dependents,
+        repo_name=target_repo,
     )
     response = ai_client.invoke(prompt)
     content = str(response.content).strip()
@@ -200,6 +442,7 @@ def explain_folder_traced(
     organization_id: str | None = None,
     supabase_client: Client | None = None,
     bypass_cache: bool = False,
+    repo_name: str | None = None,
 ) -> dict[str, Any]:
     """Explain a folded folder. Cache read happens INSIDE the traced call."""
     org_id = organization_id or "default"
@@ -223,11 +466,13 @@ def explain_folder_traced(
             }
 
     # 2. Cache miss: invoke pinned model
+    target_repo = get_repo_name_sync(analysis_id, supabase_client, repo_name)
     prompt = build_folder_prompt(
         folder_path=folder_path,
         files=files,
         incoming_dependencies=incoming_dependencies,
         outgoing_dependencies=outgoing_dependencies,
+        repo_name=target_repo,
     )
     response = ai_client.invoke(prompt)
     content = str(response.content).strip()

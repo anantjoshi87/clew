@@ -32,6 +32,12 @@ function getEdgeSpecifiers(edge: ParsedEdge): string[] {
   return specs;
 }
 
+const APP_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?app\/(.+)$/i;
+
+const PAGES_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?pages\/(.+)$/i;
+
 export function detectFramework(
   edges: ParsedEdge[],
   files: ParsedFile[]
@@ -70,8 +76,8 @@ export function detectFramework(
     const rel = file.relativePath.toLowerCase();
     if (
       rel.includes("next.config.") ||
-      rel.startsWith("src/app/") ||
-      rel.startsWith("app/")
+      APP_ROUTER_REGEX.test(rel) ||
+      PAGES_ROUTER_REGEX.test(rel)
     ) {
       return "Next.js";
     }
@@ -100,13 +106,33 @@ export function countRoutes(framework: string, files: ParsedFile[]): number {
 
   return files.filter((file) => {
     const rel = file.relativePath.toLowerCase();
-    const isAppApi =
-      (rel.startsWith("app/") || rel.startsWith("src/app/")) &&
-      (file.name.startsWith("route.ts") || file.name.startsWith("route.js"));
-    const isPagesApi =
-      (rel.startsWith("pages/api/") || rel.startsWith("src/pages/api/")) &&
-      !file.name.startsWith("_");
+    const name = file.name.toLowerCase();
 
-    return isAppApi || isPagesApi;
+    // App Router
+    const isAppPage =
+      APP_ROUTER_REGEX.test(rel) &&
+      (name === "page.tsx" ||
+        name === "page.jsx" ||
+        name === "page.js" ||
+        name === "page.ts");
+
+    const isAppRoute =
+      APP_ROUTER_REGEX.test(rel) &&
+      (name === "route.ts" || name === "route.js");
+
+    // Pages Router
+    const pagesMatch = PAGES_ROUTER_REGEX.exec(rel);
+    if (pagesMatch) {
+      const afterPages = pagesMatch[1];
+      const isSpecialFile =
+        name.startsWith("_") ||
+        afterPages.split("/").some((seg) => seg.startsWith("_"));
+
+      if (!isSpecialFile) {
+        return true;
+      }
+    }
+
+    return isAppPage || isAppRoute;
   }).length;
 }

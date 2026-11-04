@@ -16,6 +16,7 @@ interface ExplanationRendererProps {
   content: string;
   knownPaths: Set<string>;
   onSelectFile: (filePath: string) => void;
+  onHoverPath?: (filePath: string | null) => void;
 }
 
 /**
@@ -27,12 +28,76 @@ function sanitizeText(raw: string): string {
 }
 
 /**
+ * Render file path with a zero-width break opportunity (<wbr />) after every '/' character,
+ * so paths wrap cleanly at directory boundaries before falling back to character wrapping.
+ */
+export function renderPathWithBreaks(filePath: string): React.ReactNode {
+  if (!filePath.includes("/")) {
+    return filePath;
+  }
+  const parts = filePath.split("/");
+  return parts.map((part, index) => (
+    <React.Fragment key={index}>
+      {part}
+      {index < parts.length - 1 && (
+        <React.Fragment>
+          /<wbr />
+        </React.Fragment>
+      )}
+    </React.Fragment>
+  ));
+}
+
+/**
+ * Resolve a token to a known repository path, with fallback checks for common
+ * extensions (.ts, .tsx, /index.ts, /index.tsx, .js, .jsx) if the exact token is not found.
+ */
+function resolvePath(token: string, knownPaths: Set<string>): string | null {
+  if (knownPaths.has(token)) {
+    return token;
+  }
+  const clean = token.replace(/^\/+/g, "");
+  if (knownPaths.has(clean)) {
+    return clean;
+  }
+
+  // Extension-tolerant fallback matching
+  const candidates = [
+    `${token}.tsx`,
+    `${token}.ts`,
+    `${token}/index.tsx`,
+    `${token}/index.ts`,
+    `${token}.jsx`,
+    `${token}.js`,
+    `${token}/index.jsx`,
+    `${token}/index.js`,
+    `${clean}.tsx`,
+    `${clean}.ts`,
+    `${clean}/index.tsx`,
+    `${clean}/index.ts`,
+    `${clean}.jsx`,
+    `${clean}.js`,
+    `${clean}/index.jsx`,
+    `${clean}/index.js`,
+  ];
+
+  for (const candidate of candidates) {
+    if (knownPaths.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Render plain text while turning known repository paths into clickable links.
  */
 function renderTextWithPaths(
   text: string,
   knownPaths: Set<string>,
   onSelectFile: (path: string) => void,
+  onHoverPath: ((path: string | null) => void) | undefined,
   keyPrefix: string
 ): React.ReactNode[] {
   const clean = sanitizeText(text);
@@ -46,7 +111,8 @@ function renderTextWithPaths(
     if (!token) continue;
 
     const trimmed = token.replace(/^[("']+|[)"',;.:]+$/g, "");
-    if (trimmed && knownPaths.has(trimmed)) {
+    const resolved = trimmed ? resolvePath(trimmed, knownPaths) : null;
+    if (resolved) {
       const leadingPunct = token.slice(0, token.indexOf(trimmed));
       const trailingPunct = token.slice(token.indexOf(trimmed) + trimmed.length);
 
@@ -58,11 +124,13 @@ function renderTextWithPaths(
         <button
           key={`${keyPrefix}-btn-${i}`}
           type="button"
-          onClick={() => onSelectFile(trimmed)}
-          className="inline font-mono text-[11px] font-medium text-blue-600 dark:text-blue-400 underline underline-offset-2 hover:text-blue-500 cursor-pointer break-all"
-          title={`View ${trimmed} on map`}
+          onClick={() => onSelectFile(resolved)}
+          onMouseEnter={() => onHoverPath?.(resolved)}
+          onMouseLeave={() => onHoverPath?.(null)}
+          className="inline text-left font-mono text-xs px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 underline underline-offset-2 hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors break-all whitespace-normal [overflow-wrap:anywhere]"
+          title={`View ${resolved} on map`}
         >
-          {trimmed}
+          {renderPathWithBreaks(trimmed)}
         </button>
       );
 
@@ -70,7 +138,11 @@ function renderTextWithPaths(
         elements.push(<span key={`${keyPrefix}-tp-${i}`}>{trailingPunct}</span>);
       }
     } else {
-      elements.push(<span key={`${keyPrefix}-txt-${i}`}>{token}</span>);
+      elements.push(
+        <span key={`${keyPrefix}-txt-${i}`} className="break-words [overflow-wrap:anywhere]">
+          {token}
+        </span>
+      );
     }
   }
 
@@ -84,6 +156,7 @@ function renderInlineContent(
   line: string,
   knownPaths: Set<string>,
   onSelectFile: (path: string) => void,
+  onHoverPath: ((path: string | null) => void) | undefined,
   lineKey: string
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
@@ -97,7 +170,7 @@ function renderInlineContent(
     if (match.index > lastIndex) {
       const plainText = line.substring(lastIndex, match.index);
       nodes.push(
-        ...renderTextWithPaths(plainText, knownPaths, onSelectFile, `${lineKey}-p-${idx}`)
+        ...renderTextWithPaths(plainText, knownPaths, onSelectFile, onHoverPath, `${lineKey}-p-${idx}`)
       );
     }
 
@@ -106,56 +179,81 @@ function renderInlineContent(
       const boldInner = token.slice(2, -2);
       if (boldInner.startsWith("`") && boldInner.endsWith("`")) {
         const codeText = sanitizeText(boldInner.slice(1, -1));
-        if (knownPaths.has(codeText)) {
+        const resolved = resolvePath(codeText, knownPaths);
+        if (resolved) {
           nodes.push(
             <strong key={`${lineKey}-bld-${idx}`} className="font-semibold text-foreground">
               <button
                 type="button"
-                onClick={() => onSelectFile(codeText)}
-                className="inline-flex items-center rounded bg-muted/80 px-1 py-0.5 font-mono text-[11px] font-medium text-blue-600 dark:text-blue-400 underline hover:text-blue-500 cursor-pointer"
-                title={`View ${codeText} on map`}
+                onClick={() => onSelectFile(resolved)}
+                onMouseEnter={() => onHoverPath?.(resolved)}
+                onMouseLeave={() => onHoverPath?.(null)}
+                className="inline text-left font-mono text-xs px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 underline underline-offset-2 hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors break-all whitespace-normal [overflow-wrap:anywhere]"
+                title={`View ${resolved} on map`}
               >
-                {codeText}
+                {renderPathWithBreaks(codeText)}
               </button>
             </strong>
           );
         } else {
           nodes.push(
             <strong key={`${lineKey}-bld-${idx}`} className="font-semibold text-foreground">
-              <code className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[11px] text-foreground">
-                {codeText}
+              <code className="inline font-mono text-xs px-1 py-0.5 rounded bg-muted/70 text-foreground break-all whitespace-normal [overflow-wrap:anywhere]">
+                {renderPathWithBreaks(codeText)}
               </code>
             </strong>
           );
         }
       } else {
-        nodes.push(
-          <strong key={`${lineKey}-bld-${idx}`} className="font-semibold text-foreground">
-            {renderTextWithPaths(boldInner, knownPaths, onSelectFile, `${lineKey}-b-${idx}`)}
-          </strong>
-        );
+        const trimmedBold = sanitizeText(boldInner.trim());
+        const resolved = trimmedBold.includes("/") ? resolvePath(trimmedBold, knownPaths) : null;
+        if (resolved) {
+          nodes.push(
+            <strong key={`${lineKey}-bld-${idx}`} className="font-semibold text-foreground">
+              <button
+                type="button"
+                onClick={() => onSelectFile(resolved)}
+                onMouseEnter={() => onHoverPath?.(resolved)}
+                onMouseLeave={() => onHoverPath?.(null)}
+                className="inline text-left font-mono text-xs px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 underline underline-offset-2 hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors break-all whitespace-normal [overflow-wrap:anywhere]"
+                title={`View ${resolved} on map`}
+              >
+                {renderPathWithBreaks(trimmedBold)}
+              </button>
+            </strong>
+          );
+        } else {
+          nodes.push(
+            <strong key={`${lineKey}-bld-${idx}`} className="font-semibold text-foreground break-words [overflow-wrap:anywhere]">
+              {renderTextWithPaths(boldInner, knownPaths, onSelectFile, onHoverPath, `${lineKey}-b-${idx}`)}
+            </strong>
+          );
+        }
       }
     } else if (token.startsWith("`") && token.endsWith("`")) {
       const codeText = sanitizeText(token.slice(1, -1));
-      if (knownPaths.has(codeText)) {
+      const resolved = resolvePath(codeText, knownPaths);
+      if (resolved) {
         nodes.push(
           <button
             key={`${lineKey}-code-link-${idx}`}
             type="button"
-            onClick={() => onSelectFile(codeText)}
-            className="inline-flex items-center rounded bg-muted/80 px-1 py-0.5 font-mono text-[11px] font-medium text-blue-600 dark:text-blue-400 underline hover:text-blue-500 cursor-pointer break-all"
-            title={`View ${codeText} on map`}
+            onClick={() => onSelectFile(resolved)}
+            onMouseEnter={() => onHoverPath?.(resolved)}
+            onMouseLeave={() => onHoverPath?.(null)}
+            className="inline text-left font-mono text-xs px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 underline underline-offset-2 hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors break-all whitespace-normal [overflow-wrap:anywhere]"
+            title={`View ${resolved} on map`}
           >
-            {codeText}
+            {renderPathWithBreaks(codeText)}
           </button>
         );
       } else {
         nodes.push(
           <code
             key={`${lineKey}-code-${idx}`}
-            className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[11px] text-foreground break-all"
+            className="inline font-mono text-xs px-1 py-0.5 rounded bg-muted/70 text-foreground break-all whitespace-normal [overflow-wrap:anywhere]"
           >
-            {codeText}
+            {renderPathWithBreaks(codeText)}
           </code>
         );
       }
@@ -168,7 +266,7 @@ function renderInlineContent(
   if (lastIndex < line.length) {
     const trailingText = line.substring(lastIndex);
     nodes.push(
-      ...renderTextWithPaths(trailingText, knownPaths, onSelectFile, `${lineKey}-t-${idx}`)
+      ...renderTextWithPaths(trailingText, knownPaths, onSelectFile, onHoverPath, `${lineKey}-t-${idx}`)
     );
   }
 
@@ -179,6 +277,7 @@ export function ExplanationRenderer({
   content,
   knownPaths,
   onSelectFile,
+  onHoverPath,
 }: ExplanationRendererProps) {
   if (!content || !content.trim()) {
     return null;
@@ -223,24 +322,20 @@ export function ExplanationRenderer({
   }
 
   return (
-    <div className="space-y-3 text-xs leading-relaxed text-foreground">
+    <div className="space-y-3 text-xs leading-relaxed text-foreground min-w-0 w-full max-w-full overflow-x-hidden [overflow-wrap:anywhere]">
       {blocks.map((block, bIdx) => {
         if (block.type === "bullet_list") {
           return (
-            <ul key={`b-${bIdx}`} className="space-y-1.5 pl-3 list-none">
+            <ul key={`b-${bIdx}`} className="list-disc pl-4 space-y-1.5 min-w-0 w-full max-w-full">
               {block.items.map((item, iIdx) => (
-                <li key={`i-${iIdx}`} className="flex items-start gap-2">
-                  <span className="text-muted-foreground select-none shrink-0 leading-relaxed font-bold">
-                    •
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    {renderInlineContent(
-                      item,
-                      knownPaths,
-                      onSelectFile,
-                      `b-${bIdx}-i-${iIdx}`
-                    )}
-                  </div>
+                <li key={`i-${iIdx}`} className="leading-relaxed min-w-0 break-words [overflow-wrap:anywhere]">
+                  {renderInlineContent(
+                    item,
+                    knownPaths,
+                    onSelectFile,
+                    onHoverPath,
+                    `b-${bIdx}-i-${iIdx}`
+                  )}
                 </li>
               ))}
             </ul>
@@ -248,11 +343,12 @@ export function ExplanationRenderer({
         }
 
         return (
-          <p key={`b-${bIdx}`} className="leading-relaxed">
+          <p key={`b-${bIdx}`} className="leading-relaxed min-w-0 break-words [overflow-wrap:anywhere]">
             {renderInlineContent(
               block.items[0],
               knownPaths,
               onSelectFile,
+              onHoverPath,
               `p-${bIdx}`
             )}
           </p>

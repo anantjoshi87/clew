@@ -22,17 +22,18 @@ const HTTP_METHODS = new Set([
   "OPTIONS",
 ]);
 
+const APP_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?app\/(.+)$/i;
+
+const PAGES_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?pages\/(.+)$/i;
+
 function normalizeAppRoutePattern(relPath: string, fileName: string): string | null {
-  // Normalize path separators
-  const normalized = relPath.replace(/\\/g, "/");
-  let afterApp: string;
-  if (normalized.startsWith("app/")) {
-    afterApp = normalized.slice(4);
-  } else {
-    const idx = normalized.indexOf("/app/");
-    if (idx === -1) return null;
-    afterApp = normalized.slice(idx + 5);
-  }
+  const normalized = relPath.replace(/\\/g, "/").replace(/^\/+/g, "");
+  const match = APP_ROUTER_REGEX.exec(normalized);
+  if (!match) return null;
+
+  const afterApp = match[1];
 
   if (
     fileName.startsWith("_") ||
@@ -81,17 +82,11 @@ function normalizeAppRoutePattern(relPath: string, fileName: string): string | n
 }
 
 function normalizePagesRoutePattern(relPath: string): string | null {
-  const normalized = relPath.replace(/\\/g, "/");
+  const normalized = relPath.replace(/\\/g, "/").replace(/^\/+/g, "");
+  const match = PAGES_ROUTER_REGEX.exec(normalized);
+  if (!match) return null;
 
-
-  let afterPages: string;
-  if (normalized.startsWith("pages/")) {
-    afterPages = normalized.slice(6);
-  } else {
-    const idx = normalized.indexOf("/pages/");
-    if (idx === -1) return null;
-    afterPages = normalized.slice(idx + 7);
-  }
+  let afterPages = match[1];
 
   // Remove extension
   const dotIdx = afterPages.lastIndexOf(".");
@@ -175,10 +170,7 @@ export const nextjsAdapter: FrameworkAdapter = {
 
       if (
         !hasPackageJson &&
-        (lower.startsWith("src/app/") ||
-          lower.startsWith("app/") ||
-          lower.startsWith("src/pages/") ||
-          lower.startsWith("pages/"))
+        (APP_ROUTER_REGEX.test(lower) || PAGES_ROUTER_REGEX.test(lower))
       ) {
         return true;
       }
@@ -232,18 +224,24 @@ export const nextjsAdapter: FrameworkAdapter = {
     }
 
     // 4. Page routes
+    const appMatch = APP_ROUTER_REGEX.exec(rel);
+    const isInsideApp = Boolean(appMatch);
     const isAppPage =
-      (rel.startsWith("app/") || rel.includes("/app/")) &&
+      isInsideApp &&
       (name === "page.tsx" ||
         name === "page.jsx" ||
         name === "page.js" ||
         name === "page.ts");
 
+    const pagesMatch = PAGES_ROUTER_REGEX.exec(rel);
+    const isInsidePages = Boolean(pagesMatch);
+    const isPagesApi =
+      isInsidePages && pagesMatch![1].startsWith("api/");
     const isPagesPage =
-      (rel.startsWith("pages/") || rel.includes("/pages/")) &&
-      !rel.includes("/pages/api/") &&
-      !rel.startsWith("pages/api/") &&
-      !name.startsWith("_");
+      isInsidePages &&
+      !isPagesApi &&
+      !name.startsWith("_") &&
+      !pagesMatch![1].split("/").some((seg) => seg.startsWith("_"));
 
     if (isAppPage || isPagesPage) {
       return { ...file, role: "page" };
@@ -251,11 +249,8 @@ export const nextjsAdapter: FrameworkAdapter = {
 
     // 5. API endpoints
     const isAppRoute =
-      (rel.startsWith("app/") || rel.includes("/app/")) &&
+      isInsideApp &&
       (name === "route.ts" || name === "route.js");
-
-    const isPagesApi =
-      rel.startsWith("pages/api/") || rel.includes("/pages/api/");
 
     if (isAppRoute || isPagesApi) {
       return { ...file, role: "api" };
@@ -357,80 +352,117 @@ export const nextjsAdapter: FrameworkAdapter = {
 
   extractRoutes(file: ParsedFile, sourceFile?: SourceFile): ParsedRoute[] {
     const routes: ParsedRoute[] = [];
-    const rel = file.relativePath.toLowerCase();
+    const rel = file.relativePath.toLowerCase().replace(/\\/g, "/").replace(/^\/+/g, "");
     const name = file.name.toLowerCase();
 
-    // App Router Route Handlers: exact exported method names
-    const isAppRoute =
-      (rel.startsWith("app/") || rel.includes("/app/")) &&
-      (name === "route.ts" || name === "route.js");
+    // 1. App Router Page routes (page.{tsx,jsx,js,ts})
+    const isAppPage =
+      APP_ROUTER_REGEX.test(rel) &&
+      (name === "page.tsx" ||
+        name === "page.jsx" ||
+        name === "page.js" ||
+        name === "page.ts");
 
-    if (isAppRoute && sourceFile) {
+    if (isAppPage) {
       const pattern = normalizeAppRoutePattern(file.relativePath, file.name);
-      if (!pattern) return routes;
-      const emitted = new Map<string, number | undefined>();
-
-      // 1. Exported functions
-      for (const fn of sourceFile.getFunctions()) {
-        const fnName = fn.getName();
-        if (fn.isExported() && fnName && HTTP_METHODS.has(fnName)) {
-          if (!emitted.has(fnName)) {
-            emitted.set(fnName, fn.getStartLineNumber());
-          }
-        }
-      }
-
-      // 2. Exported variable statements (e.g. export const GET = ...)
-      for (const varStmt of sourceFile.getVariableStatements()) {
-        if (!varStmt.isExported()) continue;
-        for (const decl of varStmt.getDeclarations()) {
-          const varName = decl.getName();
-          if (HTTP_METHODS.has(varName)) {
-            if (!emitted.has(varName)) {
-              emitted.set(varName, decl.getStartLineNumber());
-            }
-          }
-        }
-      }
-
-      // 3. Export declarations (e.g. export { GET, POST })
-      for (const exp of sourceFile.getExportDeclarations()) {
-        for (const named of exp.getNamedExports()) {
-          const expName = named.getAliasNode()?.getText() ?? named.getName();
-          if (HTTP_METHODS.has(expName)) {
-            if (!emitted.has(expName)) {
-              emitted.set(expName, named.getStartLineNumber());
-            }
-          }
-        }
-      }
-
-      for (const [method, line] of emitted.entries()) {
+      if (pattern) {
         routes.push({
           sourceFile: file.relativePath,
           path: pattern,
-          method,
-          line,
+          method: "GET",
+          line: 1,
+        });
+      }
+      return routes;
+    }
+
+    // 2. App Router Route Handlers: exact exported method names
+    const isAppRoute =
+      APP_ROUTER_REGEX.test(rel) &&
+      (name === "route.ts" || name === "route.js");
+
+    if (isAppRoute) {
+      const pattern = normalizeAppRoutePattern(file.relativePath, file.name);
+      if (!pattern) return routes;
+
+      if (sourceFile) {
+        const emitted = new Map<string, number | undefined>();
+
+        // 1. Exported functions
+        for (const fn of sourceFile.getFunctions()) {
+          const fnName = fn.getName();
+          if (fn.isExported() && fnName && HTTP_METHODS.has(fnName)) {
+            if (!emitted.has(fnName)) {
+              emitted.set(fnName, fn.getStartLineNumber());
+            }
+          }
+        }
+
+        // 2. Exported variable statements (e.g. export const GET = ...)
+        for (const varStmt of sourceFile.getVariableStatements()) {
+          if (!varStmt.isExported()) continue;
+          for (const decl of varStmt.getDeclarations()) {
+            const varName = decl.getName();
+            if (HTTP_METHODS.has(varName)) {
+              if (!emitted.has(varName)) {
+                emitted.set(varName, decl.getStartLineNumber());
+              }
+            }
+          }
+        }
+
+        // 3. Export declarations (e.g. export { GET, POST })
+        for (const exp of sourceFile.getExportDeclarations()) {
+          for (const named of exp.getNamedExports()) {
+            const expName = named.getAliasNode()?.getText() ?? named.getName();
+            if (HTTP_METHODS.has(expName)) {
+              if (!emitted.has(expName)) {
+                emitted.set(expName, named.getStartLineNumber());
+              }
+            }
+          }
+        }
+
+        for (const [method, line] of emitted.entries()) {
+          routes.push({
+            sourceFile: file.relativePath,
+            path: pattern,
+            method,
+            line,
+          });
+        }
+      } else {
+        routes.push({
+          sourceFile: file.relativePath,
+          path: pattern,
+          method: "ALL",
+          line: 1,
         });
       }
 
       return routes;
     }
 
-    // Pages Router API routes: pages/api/**
-    const isPagesApi =
-      (rel.startsWith("pages/api/") || rel.includes("/pages/api/")) &&
-      !name.startsWith("_");
+    // 3. Pages Router routes (pages/**/*.{ts,tsx,js,jsx})
+    const pagesMatch = PAGES_ROUTER_REGEX.exec(rel);
+    if (pagesMatch) {
+      const afterPages = pagesMatch[1];
+      const isPagesApi = afterPages.startsWith("api/");
+      const isSpecialFile =
+        name.startsWith("_") ||
+        afterPages.split("/").some((seg) => seg.startsWith("_"));
 
-    if (isPagesApi) {
-      const pattern = normalizePagesRoutePattern(file.relativePath);
-      if (!pattern) return routes;
-      routes.push({
-        sourceFile: file.relativePath,
-        path: pattern,
-        method: "ALL",
-        line: 1,
-      });
+      if (!isSpecialFile) {
+        const pattern = normalizePagesRoutePattern(file.relativePath);
+        if (pattern) {
+          routes.push({
+            sourceFile: file.relativePath,
+            path: pattern,
+            method: isPagesApi ? "ALL" : "GET",
+            line: 1,
+          });
+        }
+      }
       return routes;
     }
 

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 class ExplainRequest(BaseModel):
     analysis_id: str = Field(min_length=1)
+    repo_name: str | None = None
     type: str = Field(default="file", pattern="^(file|folder)$")
     file_path: str | None = None
     folder_path: str | None = None

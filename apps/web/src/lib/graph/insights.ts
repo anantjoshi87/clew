@@ -65,9 +65,16 @@ export function isFrameworkConvention(
     return true;
   }
 
+const PAGES_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?pages\/(.+)$/i;
+
   // Directory-based exclusions only for the detected framework's conventions
   if (framework === "Next.js" || framework === "Astro") {
-    if (rel.startsWith("pages/") || rel.startsWith("src/pages/")) {
+    if (
+      rel.startsWith("pages/") ||
+      rel.startsWith("src/pages/") ||
+      PAGES_ROUTER_REGEX.test(rel)
+    ) {
       return true;
     }
   } else if (framework === "Remix") {
@@ -88,6 +95,7 @@ export function isFrameworkConvention(
     if (
       rel.startsWith("pages/") ||
       rel.startsWith("src/pages/") ||
+      PAGES_ROUTER_REGEX.test(rel) ||
       rel.startsWith("routes/") ||
       rel.startsWith("src/routes/") ||
       rel.startsWith("app/routes/") ||

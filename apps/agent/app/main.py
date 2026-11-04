@@ -4,6 +4,8 @@ Exposes authenticated endpoints for code explanation, classification,
 service status reporting, and chat.
 """
 
+from collections.abc import AsyncIterator
+import json
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -11,7 +13,9 @@ from fastapi.responses import StreamingResponse
 from .api.chat import stream_chat_response
 from .api.explain import (
     classify_file_traced,
+    explain_file_stream,
     explain_file_traced,
+    explain_folder_stream,
     explain_folder_traced,
 )
 from .auth import AuthenticatedUser, verify_session
@@ -49,54 +53,67 @@ async def status() -> StatusResponse:
     )
 
 
-@app.post("/api/explain", response_model=ExplainResponse)
-def explain(
+@app.post("/api/explain")
+async def explain(
     payload: ExplainRequest,
     user: AuthenticatedUser = Depends(verify_session),
-) -> ExplainResponse:
-    """Explain a file or folded folder.
+) -> StreamingResponse:
+    """Explain a file or folded folder via Server-Sent Events.
 
     The cache read happens strictly inside the traced call.
-    Rejects requests without a valid organization session token.
-    Uses the user-scoped Supabase client with public anon key for RLS enforcement.
+    On a cache hit: emits the cached content in a single SSE event and closes (0 model tokens).
+    On a cache miss: streams tokens via llm.astream inside traced context,
+    accumulates full text, writes to database cache, and sends final metadata event.
     """
     sb_client = get_supabase_client(user)
 
-    if payload.type == "folder":
-        folder_path = payload.folder_path or payload.file_path or "(root)"
-        res = explain_folder_traced(
-            analysis_id=payload.analysis_id,
-            folder_path=folder_path,
-            content_hash=payload.content_hash,
-            files=payload.files,
-            incoming_dependencies=payload.incoming_dependencies,
-            outgoing_dependencies=payload.outgoing_dependencies,
-            organization_id=user.org_id,
-            supabase_client=sb_client,
-            bypass_cache=payload.bypass_cache,
-        )
-    else:
-        file_path = payload.file_path or payload.folder_path or "file"
-        res = explain_file_traced(
-            analysis_id=payload.analysis_id,
-            file_path=file_path,
-            content_hash=payload.content_hash,
-            lines=payload.lines,
-            role=payload.role,
-            dependencies=payload.dependencies,
-            dependents=payload.dependents,
-            file_id=payload.file_id,
-            organization_id=user.org_id,
-            supabase_client=sb_client,
-            bypass_cache=payload.bypass_cache,
-        )
+    async def event_generator() -> AsyncIterator[str]:
+        if payload.type == "folder":
+            folder_path = payload.folder_path or payload.file_path or "(root)"
+            stream = explain_folder_stream(
+                analysis_id=payload.analysis_id,
+                folder_path=folder_path,
+                content_hash=payload.content_hash,
+                files=payload.files,
+                incoming_dependencies=payload.incoming_dependencies,
+                outgoing_dependencies=payload.outgoing_dependencies,
+                organization_id=user.org_id,
+                supabase_client=sb_client,
+                bypass_cache=payload.bypass_cache,
+                repo_name=payload.repo_name,
+            )
+        else:
+            file_path = payload.file_path or payload.folder_path or "file"
+            stream = explain_file_stream(
+                analysis_id=payload.analysis_id,
+                file_path=file_path,
+                content_hash=payload.content_hash,
+                lines=payload.lines,
+                role=payload.role,
+                dependencies=payload.dependencies,
+                dependents=payload.dependents,
+                file_id=payload.file_id,
+                organization_id=user.org_id,
+                supabase_client=sb_client,
+                bypass_cache=payload.bypass_cache,
+                repo_name=payload.repo_name,
+            )
 
-    return ExplainResponse(
-        content=res["content"],
-        cached=res["cached"],
-        model=res["model"],
-        hash=res["hash"],
-        tracing_active=is_tracing_configured(),
+        async for item in stream:
+            event_name = item.get("event", "message")
+            data_str = json.dumps(item.get("data", {}), ensure_ascii=False)
+            yield f"event: {event_name}\ndata: {data_str}\n\n"
+
+        yield "event: done\ndata: {}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
