@@ -4,6 +4,8 @@ The cache read occurs INSIDE the traced call so that cache hits appear
 in LangSmith traces as recorded runs containing zero model calls and zero tokens.
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 from langsmith import traceable
@@ -13,32 +15,7 @@ from ..core.client import ai_client
 from ..core.config import ALLOWED_NON_STRUCTURAL_ROLES, PINNED_MODEL, is_tracing_configured
 from ..db.cache import get_cached_explanation, set_cached_explanation
 
-
-async def get_repo_name(
-    analysis_id: str,
-    supabase_client: Client | None,
-    provided_repo_name: str | None,
-) -> str:
-    """Resolve repository name from payload or fetch from analyses table in Supabase."""
-    if provided_repo_name and provided_repo_name.strip():
-        return provided_repo_name.strip()
-    if supabase_client and analysis_id and analysis_id != "default":
-        try:
-            res = (
-                supabase_client.from_("analyses")
-                .select("projects(name, repo_url)")
-                .eq("id", analysis_id)
-                .limit(1)
-                .execute()
-            )
-            if res.data and len(res.data) > 0:
-                proj = res.data[0].get("projects") or {}
-                name = proj.get("name") or proj.get("repo_url")
-                if name:
-                    return str(name).strip()
-        except Exception:
-            pass
-    return "repository"
+logger = logging.getLogger(__name__)
 
 
 def get_repo_name_sync(
@@ -64,8 +41,19 @@ def get_repo_name_sync(
                 if name:
                     return str(name).strip()
         except Exception:
-            pass
+            logger.exception("Failed to look up repository name for analysis %s", analysis_id)
     return "repository"
+
+
+async def get_repo_name(
+    analysis_id: str,
+    supabase_client: Client | None,
+    provided_repo_name: str | None,
+) -> str:
+    """Resolve repository name, delegating the synchronous lookup to a worker thread."""
+    return await asyncio.to_thread(
+        get_repo_name_sync, analysis_id, supabase_client, provided_repo_name
+    )
 
 
 def build_file_prompt(
@@ -201,7 +189,8 @@ async def explain_file_stream(
 
     # 1. The cache read happens inside the traced call unless bypassed
     if not bypass_cache:
-        cached = get_cached_explanation(
+        cached = await asyncio.to_thread(
+            get_cached_explanation,
             organization_id=org_id,
             model=PINNED_MODEL,
             target_type="file",
@@ -248,18 +237,20 @@ async def explain_file_stream(
 
     full_content = "".join(accumulated).strip()
 
-    # 3. Cache write
-    set_cached_explanation(
-        organization_id=org_id,
-        model=PINNED_MODEL,
-        target_type="file",
-        target=file_path,
-        content_hash=content_hash,
-        content=full_content,
-        analysis_id=analysis_id,
-        file_id=file_id,
-        supabase_client=supabase_client,
-    )
+    # 3. Cache write — only when content was produced
+    if full_content:
+        await asyncio.to_thread(
+            set_cached_explanation,
+            organization_id=org_id,
+            model=PINNED_MODEL,
+            target_type="file",
+            target=file_path,
+            content_hash=content_hash,
+            content=full_content,
+            analysis_id=analysis_id,
+            file_id=file_id,
+            supabase_client=supabase_client,
+        )
 
     yield {
         "event": "meta",
@@ -291,7 +282,8 @@ async def explain_folder_stream(
 
     # 1. The cache read happens inside the traced call unless bypassed
     if not bypass_cache:
-        cached = get_cached_explanation(
+        cached = await asyncio.to_thread(
+            get_cached_explanation,
             organization_id=org_id,
             model=PINNED_MODEL,
             target_type="folder",
@@ -336,17 +328,19 @@ async def explain_folder_stream(
 
     full_content = "".join(accumulated).strip()
 
-    # 3. Cache write
-    set_cached_explanation(
-        organization_id=org_id,
-        model=PINNED_MODEL,
-        target_type="folder",
-        target=folder_path,
-        content_hash=content_hash,
-        content=full_content,
-        analysis_id=analysis_id,
-        supabase_client=supabase_client,
-    )
+    # 3. Cache write — only when content was produced
+    if full_content:
+        await asyncio.to_thread(
+            set_cached_explanation,
+            organization_id=org_id,
+            model=PINNED_MODEL,
+            target_type="folder",
+            target=folder_path,
+            content_hash=content_hash,
+            content=full_content,
+            analysis_id=analysis_id,
+            supabase_client=supabase_client,
+        )
 
     yield {
         "event": "meta",

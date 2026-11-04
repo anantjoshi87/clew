@@ -141,7 +141,7 @@ export const FolderNode = memo(function FolderNode({
 
   const isSelected =
     selectedId !== null &&
-    (pathsMatch(selectedId, folder) || pathsMatch(selectedId, label));
+    pathsMatch(selectedId, folder);
   const isNodeHovered =
     hoveredId !== null &&
     (pathsMatch(hoveredId, folder) ||

@@ -150,19 +150,22 @@ export async function explainTargetAction(
 
       if (!dataStr) continue;
       try {
-        const parsed = JSON.parse(dataStr);
-        if (eventName === "cached" || parsed.cached) {
+        const raw: unknown = JSON.parse(dataStr);
+        if (typeof raw !== "object" || raw === null) continue;
+        const parsed = raw as Record<string, unknown>;
+        if (eventName === "cached" || parsed.cached === true) {
           cached = true;
-          content = parsed.content || parsed.token || content;
-          if (parsed.model) model = parsed.model;
-          if (parsed.hash) hash = parsed.hash;
+          if (typeof parsed.content === "string") content = parsed.content;
+          else if (typeof parsed.token === "string") content = parsed.token;
+          if (typeof parsed.model === "string") model = parsed.model;
+          if (typeof parsed.hash === "string") hash = parsed.hash;
           if (parsed.traced !== undefined) tracingActive = Boolean(parsed.traced);
-        } else if (eventName === "token" || parsed.token) {
-          content += parsed.token;
+        } else if (eventName === "token" || typeof parsed.token === "string") {
+          if (typeof parsed.token === "string") content += parsed.token;
         } else if (eventName === "meta") {
           if (parsed.cached !== undefined) cached = Boolean(parsed.cached);
-          if (parsed.model) model = parsed.model;
-          if (parsed.hash) hash = parsed.hash;
+          if (typeof parsed.model === "string") model = parsed.model;
+          if (typeof parsed.hash === "string") hash = parsed.hash;
           if (parsed.traced !== undefined) tracingActive = Boolean(parsed.traced);
         }
       } catch {

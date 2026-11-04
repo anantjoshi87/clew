@@ -4,6 +4,7 @@ Exposes authenticated endpoints for code explanation, classification,
 service status reporting, and chat.
 """
 
+import logging
 from collections.abc import AsyncIterator
 import json
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -29,6 +30,8 @@ from .schema.explain import (
     StatusResponse,
 )
 from .supabase_client import get_supabase_client
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Clew Agent")
 
@@ -99,12 +102,17 @@ async def explain(
                 repo_name=payload.repo_name,
             )
 
-        async for item in stream:
-            event_name = item.get("event", "message")
-            data_str = json.dumps(item.get("data", {}), ensure_ascii=False)
-            yield f"event: {event_name}\ndata: {data_str}\n\n"
+        try:
+            async for item in stream:
+                event_name = item.get("event", "message")
+                data_str = json.dumps(item.get("data", {}), ensure_ascii=False)
+                yield f"event: {event_name}\ndata: {data_str}\n\n"
 
-        yield "event: done\ndata: {}\n\n"
+            yield "event: done\ndata: {}\n\n"
+        except Exception as exc:
+            logger.exception("Error during explanation stream: %s", exc)
+            error_data = json.dumps({"detail": str(exc)}, ensure_ascii=False)
+            yield f"event: error\ndata: {error_data}\n\n"
 
     return StreamingResponse(
         event_generator(),

@@ -333,6 +333,8 @@ export function RightPane({
   // Non-structural AI roles assigned to unclassified files
   const [aiRoles, setAiRoles] = useState<Record<string, string>>({});
   const classifyingPathsRef = React.useRef<Set<string>>(new Set());
+  // Tracks the latest explanation run so a stale run can't update shared state
+  const explainRunRef = React.useRef<symbol | null>(null);
 
   // Set of all known file relativePaths & paths for fast prose link matching
   const knownPaths = useMemo(() => {
@@ -450,6 +452,11 @@ export function RightPane({
       }
 
       const targetKey = activeTargetKey;
+      // Unique identifier for this invocation — guards stale runs from clearing shared state
+      const runId = Symbol();
+      explainRunRef.current = runId;
+      const isCurrentRun = () => explainRunRef.current === runId;
+
       setIsExplaining(true);
       setExplainError(null);
 
@@ -533,6 +540,8 @@ export function RightPane({
           ? decodeURIComponent(response.headers.get("x-stale-reason")!)
           : undefined;
 
+        let receivedDone = false;
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -551,21 +560,33 @@ export function RightPane({
               else if (line.startsWith("data:")) dataStr = line.slice(5).trim();
             }
 
+            if (eventName === "done") {
+              receivedDone = true;
+              continue;
+            }
+
             if (!dataStr) continue;
             try {
-              const data = JSON.parse(dataStr);
-              if (eventName === "cached" || data.cached) {
+              const raw: unknown = JSON.parse(dataStr);
+              if (typeof raw !== "object" || raw === null) continue;
+              const data = raw as Record<string, unknown>;
+
+              if (eventName === "error") {
+                const detail = typeof data.detail === "string" ? data.detail : "Stream error.";
+                throw new Error(detail);
+              } else if (eventName === "cached" || data.cached === true) {
                 cached = true;
-                accumulated = data.content || data.token || accumulated;
-                if (data.model) model = data.model;
-                if (data.hash) hash = data.hash;
+                if (typeof data.content === "string") accumulated = data.content;
+                else if (typeof data.token === "string") accumulated = data.token;
+                if (typeof data.model === "string") model = data.model;
+                if (typeof data.hash === "string") hash = data.hash;
                 if (data.traced !== undefined) tracingActive = Boolean(data.traced);
-              } else if (eventName === "token" || data.token) {
-                accumulated += data.token;
+              } else if (eventName === "token" || typeof data.token === "string") {
+                if (typeof data.token === "string") accumulated += data.token;
               } else if (eventName === "meta") {
                 if (data.cached !== undefined) cached = Boolean(data.cached);
-                if (data.model) model = data.model;
-                if (data.hash) hash = data.hash;
+                if (typeof data.model === "string") model = data.model;
+                if (typeof data.hash === "string") hash = data.hash;
                 if (data.traced !== undefined) tracingActive = Boolean(data.traced);
               }
 
@@ -583,17 +604,29 @@ export function RightPane({
                 },
               }));
               setTracingActive(tracingActive);
-            } catch {
-              // Ignore partial parse
+            } catch (parseErr) {
+              if (parseErr instanceof Error && parseErr.message !== "Stream error.") {
+                // Ignore partial / malformed SSE payloads
+              } else {
+                throw parseErr;
+              }
             }
           }
         }
+
+        if (!receivedDone && accumulated === "") {
+          throw new Error("Stream ended without completing.");
+        }
       } catch (err) {
-        setExplainError(
-          err instanceof Error ? err.message : "Failed to generate explanation."
-        );
+        if (isCurrentRun()) {
+          setExplainError(
+            err instanceof Error ? err.message : "Failed to generate explanation."
+          );
+        }
       } finally {
-        setIsExplaining(false);
+        if (isCurrentRun()) {
+          setIsExplaining(false);
+        }
       }
     },
     [

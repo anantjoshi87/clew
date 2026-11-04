@@ -74,12 +74,21 @@ export function detectFramework(
   // Check file naming patterns
   for (const file of files) {
     const rel = file.relativePath.toLowerCase();
-    if (
-      rel.includes("next.config.") ||
-      APP_ROUTER_REGEX.test(rel) ||
-      PAGES_ROUTER_REGEX.test(rel)
-    ) {
+    if (rel.includes("next.config.") || APP_ROUTER_REGEX.test(rel)) {
       return "Next.js";
+    }
+    // pages/ path only counts as Next.js evidence when there is also a Next.js
+    // config file or an app/ path, to avoid classifying Astro or other projects
+    // that happen to have a folder named "pages/".
+    if (PAGES_ROUTER_REGEX.test(rel)) {
+      const hasNextEvidence = files.some(
+        (f) =>
+          f.relativePath.toLowerCase().includes("next.config.") ||
+          APP_ROUTER_REGEX.test(f.relativePath.toLowerCase())
+      );
+      if (hasNextEvidence) {
+        return "Next.js";
+      }
     }
     if (rel.includes("astro.config.")) {
       return "Astro";
