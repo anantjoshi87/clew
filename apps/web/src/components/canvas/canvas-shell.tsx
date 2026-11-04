@@ -96,9 +96,9 @@ export function CanvasShell({
   );
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-zinc-50 dark:bg-zinc-900 text-foreground">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg-panel)] text-foreground">
       {/* Top canvas bar */}
-      <header className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-zinc-50 dark:bg-zinc-900 px-3">
+      <header className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3">
         <div className="flex items-center gap-2">
           <Link
             href="/"
@@ -153,24 +153,21 @@ export function CanvasShell({
 
         {/* Center: Graph Canvas or Routes View */}
         <main
-          className="flex-1 min-w-0 h-full flex flex-col relative overflow-hidden bg-white dark:bg-black"
+          className="flex-1 min-w-0 h-full flex flex-col relative overflow-hidden bg-[var(--bg-canvas)]"
           data-testid="canvas-center"
         >
           {/* Top workspace view tabs: Map | Routes */}
-          <div className="flex h-9 shrink-0 items-center border-b border-border bg-zinc-50 dark:bg-zinc-950 px-4 gap-6 select-none">
+          <div className="flex h-9 shrink-0 items-center border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 gap-6 select-none">
             <button
               type="button"
               onClick={() => setViewMode("map")}
               className={`h-full text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
                 viewMode === "map"
-                  ? "text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "text-foreground border-b-2 border-zinc-900 dark:border-zinc-200"
+                  : "text-muted-foreground hover:text-foreground border-b-2 border-transparent"
               }`}
             >
               Map
-              {viewMode === "map" && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500 rounded-t" />
-              )}
             </button>
 
             <button
@@ -178,21 +175,18 @@ export function CanvasShell({
               onClick={() => setViewMode("routes")}
               className={`h-full text-xs font-mono font-medium relative flex items-center gap-1.5 transition-colors cursor-pointer ${
                 viewMode === "routes"
-                  ? "text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "text-foreground border-b-2 border-zinc-900 dark:border-zinc-200"
+                  : "text-muted-foreground hover:text-foreground border-b-2 border-transparent"
               }`}
             >
               <span>Routes</span>
-              <span className="font-mono text-[11px] text-zinc-400">
+              <span className="font-mono text-[11px] text-muted-foreground">
                 {routes.length}
               </span>
-              {viewMode === "routes" && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-500 rounded-t" />
-              )}
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 relative">
+          <div className="flex-1 min-h-0 relative bg-[var(--bg-canvas)]">
             {viewMode === "map" ? (
               <GraphCanvas
                 files={data.files}

@@ -46,9 +46,23 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-panel: var(--bg-panel);
+  --color-bg-node: var(--bg-node);
+  --color-bg-node-active: var(--bg-node-active);
+  --color-bg-selection: var(--bg-selection);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-accent: var(--border-accent);
 }
 
 :root {
+  --bg-canvas: #f4f4f5;
+  --bg-panel: #ffffff;
+  --bg-node: #ffffff;
+  --bg-node-active: #f8fafc;
+  --bg-selection: rgba(59, 130, 246, 0.12);
+  --border-subtle: #e4e4e7;
+  --border-accent: #3b82f6;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -84,6 +98,13 @@
 }
 
 .dark {
+  --bg-canvas: #08080a;
+  --bg-panel: #121215;
+  --bg-node: #0d0d10;
+  --bg-node-active: #13151c;
+  --bg-selection: rgba(59, 130, 246, 0.16);
+  --border-subtle: #222226;
+  --border-accent: #3b82f6;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -245,8 +266,12 @@
   z-index: 5 !important;
 }
 
-/* Black background for graph canvas in dark mode */
+/* Canvas surface background */
 .dark .react-flow,
 .react-flow.dark {
-  background-color: #000000 !important;
+  background-color: var(--bg-canvas) !important;
+}
+
+.react-flow {
+  background-color: var(--bg-canvas) !important;
 }

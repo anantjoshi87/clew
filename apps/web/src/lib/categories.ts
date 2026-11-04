@@ -25,6 +25,12 @@ export interface CategoryMeta {
   color: string;
 }
 
+const APP_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?app\/(.+)$/i;
+
+const PAGES_ROUTER_REGEX =
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:src\/)?pages\/(.+)$/i;
+
 // ── Framework Taxonomies (Fixed Reading Order) ─────────────────────────────
 
 export const NEXTJS_TAXONOMY: readonly CategoryMeta[] = [
@@ -231,20 +237,35 @@ export function categorizeFile(file: ParsedFile, framework?: string | null): str
     }
 
     // 4. Next.js Page routes
-    if (
-      (name.startsWith("page.") && (rel.includes("app/") || rel.includes("pages/"))) ||
-      ((rel.includes("pages/") || rel.startsWith("pages/")) &&
-        !rel.includes("pages/api/") &&
-        !name.startsWith("_"))
-    ) {
+    const appMatch = APP_ROUTER_REGEX.exec(rel);
+    const isInsideApp = Boolean(appMatch);
+    const isAppPage =
+      isInsideApp &&
+      (name === "page.tsx" ||
+        name === "page.jsx" ||
+        name === "page.js" ||
+        name === "page.ts");
+
+    const pagesMatch = PAGES_ROUTER_REGEX.exec(rel);
+    const isInsidePages = Boolean(pagesMatch);
+    const isPagesApi =
+      isInsidePages && pagesMatch![1].startsWith("api/");
+    const isPagesPage =
+      isInsidePages &&
+      !isPagesApi &&
+      !name.startsWith("_") &&
+      !pagesMatch![1].split("/").some((seg) => seg.startsWith("_"));
+
+    if (isAppPage || isPagesPage) {
       return "page";
     }
 
     // 5. Next.js API endpoints
-    if (
-      (name.startsWith("route.") && (rel.includes("app/") || rel.includes("pages/"))) ||
-      rel.includes("pages/api/")
-    ) {
+    const isAppRoute =
+      isInsideApp &&
+      (name === "route.ts" || name === "route.js");
+
+    if (isAppRoute || isPagesApi) {
       return "api";
     }
 

@@ -38,6 +38,12 @@ export interface FolderNodeData extends Record<string, unknown> {
   onVisibleRangeChange?: (folder: string, start: number, end: number) => void;
 }
 
+function pathsMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return a.replace(/^\/+/g, "") === b.replace(/^\/+/g, "");
+}
+
 export const FolderNode = memo(function FolderNode({
   data,
 }: {
@@ -133,13 +139,23 @@ export const FolderNode = memo(function FolderNode({
     return files.filter((f) => categorizeFile(f) === selectedCategory).length;
   }, [files, selectedCategory]);
 
-  const isSelected = selectedId === folder;
+  const isSelected =
+    selectedId !== null &&
+    pathsMatch(selectedId, folder);
   const isNodeHovered =
-    hoveredId === folder || files.some((f) => f.path === hoveredId);
+    hoveredId !== null &&
+    (pathsMatch(hoveredId, folder) ||
+      pathsMatch(hoveredId, label) ||
+      files.some((f) => pathsMatch(f.path, hoveredId) || pathsMatch(f.relativePath, hoveredId)));
   const isOwnerOfSelectedFile =
-    selectedId !== null && files.some((f) => f.path === selectedId);
+    selectedId !== null &&
+    files.some((f) => pathsMatch(f.path, selectedId) || pathsMatch(f.relativePath, selectedId));
   const isFolderActive =
-    isSelected || isOwnerOfSelectedFile || connectedIds.has(folder) || isNodeHovered;
+    isSelected ||
+    isOwnerOfSelectedFile ||
+    connectedIds.has(folder) ||
+    (label ? connectedIds.has(label) : false) ||
+    isNodeHovered;
   const isDimmed =
     !isFolderActive &&
     (selectedId !== null || (selectedCategory !== null && matchedCategoryCount === 0));
@@ -148,12 +164,13 @@ export const FolderNode = memo(function FolderNode({
     // Folded module node
     return (
       <div
-        className={`group relative flex flex-col justify-between rounded border cursor-pointer select-none bg-card text-card-foreground shadow-xs ${isSelected
-            ? "border-blue-500 ring-2 ring-blue-500/30"
+        className={`group relative flex flex-col justify-between rounded border cursor-pointer select-none bg-[var(--bg-node)] text-card-foreground shadow-xs transition-colors ${
+          isSelected
+            ? "border-[var(--border-accent)] ring-1 ring-[var(--border-accent)]"
             : isNodeHovered
-              ? "border-sky-500 ring-2 ring-sky-500/40"
-              : "border-border hover:border-foreground/50"
-          } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+              ? "border-[var(--border-accent)]/80"
+              : "border-[var(--border-subtle)] hover:border-foreground/40"
+        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
         style={{ width: actualWidth, height: actualHeight }}
         onClick={(e) => {
           e.stopPropagation();
@@ -230,17 +247,18 @@ export const FolderNode = memo(function FolderNode({
   // Opened folder panel
   return (
     <div
-      className={`group relative flex flex-col rounded border bg-card text-card-foreground shadow-md select-none overflow-hidden ${isSelected
-          ? "border-blue-500 ring-2 ring-blue-500/30"
-          : hoveredId === folder
-            ? "border-sky-500 ring-2 ring-sky-500/40"
-            : "border-border"
-        } ${isDimmed ? "opacity-25" : "opacity-100"}`}
+      className={`group relative flex flex-col rounded border bg-[var(--bg-node-active)] text-card-foreground shadow-md select-none overflow-hidden transition-colors ${
+        isSelected
+          ? "border-[var(--border-accent)] ring-1 ring-[var(--border-accent)]"
+          : isNodeHovered
+            ? "border-[var(--border-accent)]/80"
+            : "border-[var(--border-subtle)]"
+      } ${isDimmed ? "opacity-25" : "opacity-100"}`}
       style={{ width: actualWidth, height: actualHeight }}
     >
       {/* Panel Header */}
       <div
-        className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-muted/30 px-2.5 cursor-pointer hover:bg-muted/60 transition-colors"
+        className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-node)]/80 px-2.5 cursor-pointer hover:bg-muted/40 transition-colors"
         onClick={(e) => {
           e.stopPropagation();
           onToggleOpen(folder);
@@ -283,12 +301,16 @@ export const FolderNode = memo(function FolderNode({
       {/* File Rows with scrolling */}
       <div
         ref={scrollContainerRef}
-        className="nowheel nopan nodrag flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden divide-y divide-border/20 cursor-default"
+        className="nowheel nopan nodrag flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden divide-y divide-[var(--border-subtle)]/40 cursor-default"
         onScroll={handleScroll}
       >
         {files.map((file, idx) => {
-          const isFileSelected = selectedId === file.path;
-          const isFileHovered = hoveredId === file.path;
+          const isFileSelected =
+            selectedId !== null &&
+            (pathsMatch(selectedId, file.path) || pathsMatch(selectedId, file.relativePath));
+          const isFileHovered =
+            hoveredId !== null &&
+            (pathsMatch(hoveredId, file.path) || pathsMatch(hoveredId, file.relativePath));
           const isConnected =
             selectedId !== null && connectedIds.has(file.path);
           const isCategoryMatch =
@@ -311,14 +333,15 @@ export const FolderNode = memo(function FolderNode({
           return (
             <div
               key={file.path}
-              className={`nodrag relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/50 cursor-pointer ${isFileSelected
-                  ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium ring-1 ring-inset ring-blue-500/40"
+              className={`nodrag relative flex h-6 w-full min-w-0 shrink-0 items-center px-2.5 text-xs hover:bg-accent/40 cursor-pointer transition-colors ${
+                isFileSelected
+                  ? "bg-[var(--bg-selection)] text-foreground font-medium ring-1 ring-inset ring-[var(--border-accent)]/30"
                   : isFileHovered
-                    ? "bg-sky-500/20 text-sky-600 dark:text-sky-400 font-medium ring-1 ring-inset ring-sky-500/40"
+                    ? "bg-[var(--bg-selection)]/75 text-foreground font-medium"
                     : isConnected
                       ? "text-foreground font-medium"
                       : "text-foreground"
-                } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
+              } ${isFileDimmed ? "opacity-30 text-muted-foreground" : "opacity-100"}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectFile(file.path);

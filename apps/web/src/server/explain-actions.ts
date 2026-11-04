@@ -23,6 +23,7 @@ const AGENT_URL = process.env.AGENT_SERVICE_URL || "http://localhost:8000";
 
 export interface ExplainParams {
   analysisId: string;
+  repoName?: string;
   type: "file" | "folder";
   targetPath: string;
   contentHash: string;
@@ -94,6 +95,7 @@ export async function explainTargetAction(
     },
     body: JSON.stringify({
       analysis_id: params.analysisId,
+      repo_name: params.repoName,
       type: params.type,
       file_path: params.type === "file" ? params.targetPath : undefined,
       folder_path: params.type === "folder" ? params.targetPath : undefined,
@@ -115,22 +117,71 @@ export async function explainTargetAction(
     throw new Error(`Agent explain service error: ${res.status} ${errorText}`);
   }
 
-  const data = (await res.json()) as {
-    content: string;
-    cached: boolean;
-    model: string;
-    hash: string;
-    tracing_active: boolean;
-  };
+  const reader = res.body?.getReader();
+  if (!reader) {
+    throw new Error("No response body received from agent explain service");
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  let cached = false;
+  let model = "";
+  let hash = params.contentHash;
+  let tracingActive = false;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+
+    for (const block of blocks) {
+      if (!block.trim()) continue;
+      let eventName = "message";
+      let dataStr = "";
+
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataStr = line.slice(5).trim();
+      }
+
+      if (!dataStr) continue;
+      try {
+        const raw: unknown = JSON.parse(dataStr);
+        if (typeof raw !== "object" || raw === null) continue;
+        const parsed = raw as Record<string, unknown>;
+        if (eventName === "cached" || parsed.cached === true) {
+          cached = true;
+          if (typeof parsed.content === "string") content = parsed.content;
+          else if (typeof parsed.token === "string") content = parsed.token;
+          if (typeof parsed.model === "string") model = parsed.model;
+          if (typeof parsed.hash === "string") hash = parsed.hash;
+          if (parsed.traced !== undefined) tracingActive = Boolean(parsed.traced);
+        } else if (eventName === "token" || typeof parsed.token === "string") {
+          if (typeof parsed.token === "string") content += parsed.token;
+        } else if (eventName === "meta") {
+          if (parsed.cached !== undefined) cached = Boolean(parsed.cached);
+          if (typeof parsed.model === "string") model = parsed.model;
+          if (typeof parsed.hash === "string") hash = parsed.hash;
+          if (parsed.traced !== undefined) tracingActive = Boolean(parsed.traced);
+        }
+      } catch {
+        // Ignore partial parse errors
+      }
+    }
+  }
 
   return {
-    content: data.content,
-    cached: Boolean(data.cached),
-    model: data.model,
-    hash: data.hash,
+    content,
+    cached,
+    model,
+    hash,
     isStale,
     staleReason,
-    tracingActive: Boolean(data.tracing_active),
+    tracingActive,
   };
 }
 

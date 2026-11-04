@@ -21,7 +21,6 @@ import React, {
 } from "react";
 import {
   ReactFlow,
-  Background,
   Controls,
   useReactFlow,
   ReactFlowProvider,
@@ -264,14 +263,20 @@ function GraphCanvasInner({
       const sNode = fileToNodeId.get(edge.sourceFile);
       const tNode = fileToNodeId.get(edge.targetFile);
 
+      const match = (a: string | null | undefined, b: string | null | undefined) => {
+        if (!a || !b) return false;
+        if (a === b) return true;
+        return a.replace(/^\/+/g, "") === b.replace(/^\/+/g, "");
+      };
+
       // Node-level selection
-      if (selectedId === sNode) {
+      if (selectedId === sNode || (sNode && match(selectedId, sNode))) {
         if (tNode) {
           connected.add(tNode);
           connected.add(edge.targetFile);
         }
       }
-      if (selectedId === tNode) {
+      if (selectedId === tNode || (tNode && match(selectedId, tNode))) {
         if (sNode) {
           connected.add(sNode);
           connected.add(edge.sourceFile);
@@ -279,12 +284,12 @@ function GraphCanvasInner({
       }
 
       // File-level selection
-      if (selectedId === edge.sourceFile) {
+      if (selectedId === edge.sourceFile || match(selectedId, edge.sourceFile)) {
         connected.add(edge.targetFile);
         if (sNode) connected.add(sNode);
         if (tNode) connected.add(tNode);
       }
-      if (selectedId === edge.targetFile) {
+      if (selectedId === edge.targetFile || match(selectedId, edge.targetFile)) {
         connected.add(edge.sourceFile);
         if (sNode) connected.add(sNode);
         if (tNode) connected.add(tNode);
@@ -409,19 +414,31 @@ function GraphCanvasInner({
 
   // 6. Convert to React Flow Edges with directional coloring
   const rfEdges: Edge[] = useMemo(() => {
+    const matchPath = (a: string | null | undefined, b: string | null | undefined): boolean => {
+      if (!a || !b) return false;
+      if (a === b) return true;
+      return a.replace(/^\/+/g, "") === b.replace(/^\/+/g, "");
+    };
+
     return graphEdges.map((ge) => {
       const isOut =
         selectedId !== null &&
-        (selectedId === ge.sourceNodeId || selectedId === ge.sourceFile);
+        (matchPath(selectedId, ge.sourceNodeId) ||
+          matchPath(selectedId, ge.sourceFile) ||
+          Boolean(ge.sourceFiles?.some((sf) => matchPath(selectedId, sf))));
       const isIn =
         selectedId !== null &&
-        (selectedId === ge.targetNodeId || selectedId === ge.targetFile);
+        (matchPath(selectedId, ge.targetNodeId) ||
+          matchPath(selectedId, ge.targetFile) ||
+          Boolean(ge.targetFiles?.some((tf) => matchPath(selectedId, tf))));
       const isHovered =
         hoveredId !== null &&
-        (hoveredId === ge.sourceNodeId ||
-          hoveredId === ge.targetNodeId ||
-          hoveredId === ge.sourceFile ||
-          hoveredId === ge.targetFile);
+        (matchPath(hoveredId, ge.sourceNodeId) ||
+          matchPath(hoveredId, ge.targetNodeId) ||
+          matchPath(hoveredId, ge.sourceFile) ||
+          matchPath(hoveredId, ge.targetFile) ||
+          Boolean(ge.sourceFiles?.some((sf) => matchPath(hoveredId, sf))) ||
+          Boolean(ge.targetFiles?.some((tf) => matchPath(hoveredId, tf))));
 
       let stroke =
         theme === "dark"
@@ -435,15 +452,21 @@ function GraphCanvasInner({
         if (isOut) {
           // Spec: Outgoing is amber
           stroke = "#f59e0b";
-          strokeWidth = 1.75;
+          strokeWidth = isHovered ? 2.5 : 1.75;
           opacity = 1;
-          zIndex = 2;
+          zIndex = isHovered ? 4 : 2;
         } else if (isIn) {
           // Spec: Incoming is green
           stroke = "#10b981";
-          strokeWidth = 1.75;
+          strokeWidth = isHovered ? 2.5 : 1.75;
           opacity = 1;
-          zIndex = 2;
+          zIndex = isHovered ? 4 : 2;
+        } else if (isHovered) {
+          // Unconnected to selection, but connects to hovered element
+          stroke = theme === "dark" ? "#38bdf8" : "#0284c7";
+          strokeWidth = 2.25;
+          opacity = 1;
+          zIndex = 3;
         } else {
           // Unconnected edges dimmed when selection is active
           stroke =
@@ -454,6 +477,12 @@ function GraphCanvasInner({
           opacity = 0.12;
           zIndex = 0;
         }
+      } else if (isHovered) {
+        // Hover lighting elevates edge with sky blue
+        stroke = theme === "dark" ? "#38bdf8" : "#0284c7";
+        strokeWidth = 2.25;
+        opacity = 1;
+        zIndex = 3;
       } else if (selectedCategory !== null) {
         // Category filter active in resting state (when nothing is selected)
         const sources =
@@ -474,14 +503,6 @@ function GraphCanvasInner({
           opacity = 0.1;
           strokeWidth = 1;
         }
-      }
-
-      // Hover lighting elevates edge with sky blue (always highest priority)
-      if (isHovered) {
-        stroke = theme === "dark" ? "#38bdf8" : "#0284c7";
-        strokeWidth = 2.25;
-        opacity = 1;
-        zIndex = 3; // Elevated above dimmed edges
       }
 
       return {
@@ -538,7 +559,7 @@ function GraphCanvasInner({
 
   return (
     <div
-      className="h-full w-full relative bg-white dark:bg-black"
+      className="h-full w-full relative bg-[var(--bg-canvas)]"
       onClick={() => {
         setInternalSelectedId(null);
         if (onSelectDetail) onSelectDetail(null);
@@ -550,18 +571,13 @@ function GraphCanvasInner({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         colorMode={theme}
-        className="bg-white dark:bg-black"
+        className="bg-[var(--bg-canvas)]"
         elevateEdgesOnSelect={false}
         fitView
         fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
         minZoom={0.1}
         maxZoom={1.5}
       >
-        <Background
-          gap={16}
-          size={1}
-          color={theme === "dark" ? "#27272a" : "var(--border)"}
-        />
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>

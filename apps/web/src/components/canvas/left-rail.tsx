@@ -22,8 +22,8 @@ export function LeftRail({
   onSelectCategory,
 }: LeftRailProps) {
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-zinc-50 dark:bg-zinc-950 select-none">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 bg-zinc-100/40 dark:bg-zinc-900/40 px-3">
+    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] select-none">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3">
         <span className="text-xs text-muted-foreground font-mono">
           Categories · {totalFiles} files
         </span>
@@ -43,7 +43,6 @@ export function LeftRail({
         <div className="space-y-0.5">
           {categories.map((category) => {
             const isSelected = selectedCategory === category.id;
-            const isAnySelected = selectedCategory !== null;
 
             return (
               <div
@@ -61,12 +60,8 @@ export function LeftRail({
                 }}
                 className={`flex items-center justify-between gap-2 rounded px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
                   isSelected
-                    ? "bg-blue-600/15 text-blue-400 font-medium ring-1 ring-inset ring-blue-500/30"
-                    : isAnySelected
-                      ? "text-muted-foreground/60 hover:text-foreground hover:bg-muted/30"
-                      : category.count === 0
-                        ? "text-muted-foreground/50 hover:text-foreground hover:bg-muted/20"
-                        : "text-zinc-300 hover:bg-muted/40 hover:text-white"
+                    ? "bg-[var(--bg-selection)] text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
                 }`}
                 title={
                   isSelected
@@ -75,7 +70,7 @@ export function LeftRail({
                 }
               >
                 <span className="truncate">{category.name}</span>
-                <span className="font-mono text-xs text-muted-foreground shrink-0 pl-2">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground shrink-0 pl-2 text-right">
                   {category.count}
                 </span>
               </div>

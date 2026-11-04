@@ -40,13 +40,12 @@ import {
   type InsightsResult,
 } from "@/lib/graph/insights";
 import {
-  explainTargetAction,
   classifyFileAction,
   getAgentStatusAction,
   type ExplainResult,
 } from "@/server/explain-actions";
 import { reanalyseRepositoryAction } from "@/server/actions";
-import { ExplanationRenderer } from "./explanation-renderer";
+import { ExplanationRenderer, renderPathWithBreaks } from "./explanation-renderer";
 
 export interface RightPaneProps {
   analysisId?: string;
@@ -107,6 +106,9 @@ export function RightPane({
     const map = new Map<string, ParsedFile>();
     for (const f of files) {
       map.set(f.path, f);
+      map.set(f.relativePath, f);
+      map.set(f.path.replace(/^\/+/g, ""), f);
+      map.set(f.relativePath.replace(/^\/+/g, ""), f);
     }
     return map;
   }, [files]);
@@ -261,6 +263,67 @@ export function RightPane({
     );
   }, [selectedFolderNode, detectedFramework]);
 
+  // Resizable pane dimensions (min: 280px, max: 640px, default: 360px)
+  const DEFAULT_WIDTH = 360;
+  const MIN_WIDTH = 280;
+  const MAX_WIDTH = 640;
+
+  const [paneWidth, setPaneWidth] = useState<number>(() => {
+    if (typeof window === "undefined") return DEFAULT_WIDTH;
+    try {
+      const saved = localStorage.getItem("clew_right_pane_width");
+      if (saved) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed) && parsed >= MIN_WIDTH && parsed <= MAX_WIDTH) {
+          return parsed;
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return DEFAULT_WIDTH;
+  });
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Drag-to-resize listener
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const newWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - e.clientX));
+      setPaneWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      setIsDragging(false);
+      setPaneWidth((current) => {
+        try {
+          localStorage.setItem("clew_right_pane_width", String(current));
+        } catch {
+          // Ignore storage access errors
+        }
+        return current;
+      });
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, [isDragging]);
+
   // Explanations cache in-pane: targetKey -> ExplainResult (in-pane retention)
   const [explanations, setExplanations] = useState<Record<string, ExplainResult>>({});
   const [isExplaining, setIsExplaining] = useState(false);
@@ -270,6 +333,8 @@ export function RightPane({
   // Non-structural AI roles assigned to unclassified files
   const [aiRoles, setAiRoles] = useState<Record<string, string>>({});
   const classifyingPathsRef = React.useRef<Set<string>>(new Set());
+  // Tracks the latest explanation run so a stale run can't update shared state
+  const explainRunRef = React.useRef<symbol | null>(null);
 
   // Set of all known file relativePaths & paths for fast prose link matching
   const knownPaths = useMemo(() => {
@@ -277,6 +342,8 @@ export function RightPane({
     for (const f of files) {
       set.add(f.relativePath);
       set.add(f.path);
+      if (f.path) set.add(f.path.replace(/^\/+/g, ""));
+      if (f.relativePath) set.add(f.relativePath.replace(/^\/+/g, ""));
     }
     return set;
   }, [files]);
@@ -384,66 +451,187 @@ export function RightPane({
         return;
       }
 
+      const targetKey = activeTargetKey;
+      // Unique identifier for this invocation — guards stale runs from clearing shared state
+      const runId = Symbol();
+      explainRunRef.current = runId;
+      const isCurrentRun = () => explainRunRef.current === runId;
+
       setIsExplaining(true);
       setExplainError(null);
 
+      // If forcing fresh run, reset target explanation so stream starts clean
+      if (force) {
+        setExplanations((prev) => {
+          const next = { ...prev };
+          delete next[targetKey];
+          return next;
+        });
+      }
+
       try {
-        if (selectedFile) {
-          const res = await explainTargetAction({
-            analysisId: analysisId || "default",
-            type: "file",
-            fileId: selectedFile.id,
-            targetPath: selectedFile.relativePath,
-            contentHash:
-              selectedFile.contentHash ||
-              `${selectedFile.relativePath}:${selectedFile.lines}`,
-            lines: selectedFile.lines,
-            role:
-              aiRoles[selectedFile.path] ||
-              selectedFile.role ||
-              categorizeFile(selectedFile, detectedFramework),
-            dependencies: dependencies.map((d) => d.relativePath),
-            dependents: dependents.map((d) => d.relativePath),
-            repoUrl,
-            commitSha,
-            bypassCache: force,
-          });
-          setExplanations((prev) => ({ ...prev, [selectedFile.path]: res }));
-          if (res.tracingActive !== undefined) {
-            setTracingActive(res.tracingActive);
-          }
-        } else if (selectedFolderNode) {
-          const folderPersistentKey = `${analysisId || "default"}:folder:${selectedFolderNode.folder}:${folderContentHash}`;
-          const res = await explainTargetAction({
-            analysisId: analysisId || "default",
-            type: "folder",
-            targetPath: selectedFolderNode.folder,
-            contentHash: folderPersistentKey,
-            files: selectedFolderNode.files.map((f) => ({
-              path: f.relativePath,
-              role: aiRoles[f.path] || f.role,
-            })),
-            incomingDependencies: folderDependencies.incoming,
-            outgoingDependencies: folderDependencies.outgoing,
-            repoUrl,
-            commitSha,
-            bypassCache: force,
-          });
-          setExplanations((prev) => ({ ...prev, [selectedFolderNode.folder]: res }));
-          if (res.tracingActive !== undefined) {
-            setTracingActive(res.tracingActive);
+        const payload = selectedFile
+          ? {
+              analysisId: analysisId || "default",
+              repoName,
+              type: "file",
+              fileId: selectedFile.id,
+              targetPath: selectedFile.relativePath,
+              contentHash:
+                selectedFile.contentHash ||
+                `${selectedFile.relativePath}:${selectedFile.lines}`,
+              lines: selectedFile.lines,
+              role:
+                aiRoles[selectedFile.path] ||
+                selectedFile.role ||
+                categorizeFile(selectedFile, detectedFramework),
+              dependencies: dependencies.map((d) => d.relativePath),
+              dependents: dependents.map((d) => d.relativePath),
+              repoUrl,
+              commitSha,
+              bypassCache: force,
+            }
+          : selectedFolderNode
+            ? {
+                analysisId: analysisId || "default",
+                repoName,
+                type: "folder",
+                targetPath: selectedFolderNode.folder,
+                contentHash: `${analysisId || "default"}:folder:${selectedFolderNode.folder}:${folderContentHash}`,
+                files: selectedFolderNode.files.map((f) => ({
+                  path: f.relativePath,
+                  role: aiRoles[f.path] || f.role,
+                })),
+                incomingDependencies: folderDependencies.incoming,
+                outgoingDependencies: folderDependencies.outgoing,
+                repoUrl,
+                commitSha,
+                bypassCache: force,
+              }
+            : null;
+
+        if (!payload) return;
+
+        const response = await fetch("/api/explain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`Agent explain service error: ${response.status} ${errorText}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new Error("No readable stream received from explain endpoint");
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let accumulated = "";
+        let cached = false;
+        let model = "";
+        let hash = payload.contentHash;
+        let tracingActive = false;
+        const isStale = response.headers.get("x-is-stale") === "true";
+        const staleReason = response.headers.get("x-stale-reason")
+          ? decodeURIComponent(response.headers.get("x-stale-reason")!)
+          : undefined;
+
+        let receivedDone = false;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split("\n\n");
+          buffer = blocks.pop() ?? "";
+
+          for (const block of blocks) {
+            if (!block.trim()) continue;
+            let eventName = "message";
+            let dataStr = "";
+
+            for (const line of block.split("\n")) {
+              if (line.startsWith("event:")) eventName = line.slice(6).trim();
+              else if (line.startsWith("data:")) dataStr = line.slice(5).trim();
+            }
+
+            if (eventName === "done") {
+              receivedDone = true;
+              continue;
+            }
+
+            if (!dataStr) continue;
+            try {
+              const raw: unknown = JSON.parse(dataStr);
+              if (typeof raw !== "object" || raw === null) continue;
+              const data = raw as Record<string, unknown>;
+
+              if (eventName === "error") {
+                const detail = typeof data.detail === "string" ? data.detail : "Stream error.";
+                throw new Error(detail);
+              } else if (eventName === "cached" || data.cached === true) {
+                cached = true;
+                if (typeof data.content === "string") accumulated = data.content;
+                else if (typeof data.token === "string") accumulated = data.token;
+                if (typeof data.model === "string") model = data.model;
+                if (typeof data.hash === "string") hash = data.hash;
+                if (data.traced !== undefined) tracingActive = Boolean(data.traced);
+              } else if (eventName === "token" || typeof data.token === "string") {
+                if (typeof data.token === "string") accumulated += data.token;
+              } else if (eventName === "meta") {
+                if (data.cached !== undefined) cached = Boolean(data.cached);
+                if (typeof data.model === "string") model = data.model;
+                if (typeof data.hash === "string") hash = data.hash;
+                if (data.traced !== undefined) tracingActive = Boolean(data.traced);
+              }
+
+              // Update progressively as tokens stream in
+              setExplanations((prev) => ({
+                ...prev,
+                [targetKey]: {
+                  content: accumulated,
+                  cached,
+                  model: model || "pinned",
+                  hash,
+                  isStale,
+                  staleReason,
+                  tracingActive,
+                },
+              }));
+              setTracingActive(tracingActive);
+            } catch (parseErr) {
+              if (parseErr instanceof Error && parseErr.message !== "Stream error.") {
+                // Ignore partial / malformed SSE payloads
+              } else {
+                throw parseErr;
+              }
+            }
           }
         }
+
+        if (!receivedDone && accumulated === "") {
+          throw new Error("Stream ended without completing.");
+        }
       } catch (err) {
-        setExplainError(
-          err instanceof Error ? err.message : "Failed to generate explanation."
-        );
+        if (isCurrentRun()) {
+          setExplainError(
+            err instanceof Error ? err.message : "Failed to generate explanation."
+          );
+        }
       } finally {
-        setIsExplaining(false);
+        if (isCurrentRun()) {
+          setIsExplaining(false);
+        }
       }
     },
     [
       analysisId,
+      repoName,
       activeTargetKey,
       explanations,
       selectedFile,
@@ -476,6 +664,26 @@ export function RightPane({
     await handleExplain(true);
   }, [repoUrl, router, handleExplain]);
 
+  const handleSelectFilePath = useCallback(
+    (path: string) => {
+      const matched = fileByPath.get(path);
+      onSelectFile(matched ? matched.path : path);
+    },
+    [fileByPath, onSelectFile]
+  );
+
+  const handleHoverPath = useCallback(
+    (path: string | null) => {
+      if (!path) {
+        onHoverId(null);
+        return;
+      }
+      const matched = fileByPath.get(path);
+      onHoverId(matched ? matched.path : path);
+    },
+    [fileByPath, onHoverId]
+  );
+
   // Helper to render a clickable, hoverable file row
   const renderFileRow = (
     file: ParsedFile,
@@ -484,7 +692,12 @@ export function RightPane({
   ) => {
     const category = categorizeFile(file, detectedFramework);
     const meta = CATEGORY_META[category] ?? CATEGORY_META.other;
-    const isHovered = hoveredId === file.path;
+    const isHovered =
+      hoveredId !== null &&
+      (hoveredId === file.path ||
+        hoveredId === file.relativePath ||
+        file.path.replace(/^\/+/g, "") === hoveredId.replace(/^\/+/g, "") ||
+        (file.relativePath && file.relativePath.replace(/^\/+/g, "") === hoveredId.replace(/^\/+/g, "")));
     const isSelected = selectedId === file.path;
 
     return (
@@ -733,27 +946,51 @@ export function RightPane({
   };
 
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-border bg-zinc-50 dark:bg-zinc-900 select-none">
+    <aside
+      className={`relative flex h-full shrink-0 flex-col min-w-0 w-full max-w-full overflow-x-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
+        isDragging ? "select-none" : ""
+      }`}
+      style={{ width: `${paneWidth}px` }}
+    >
+      {/* Vertical Drag Handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        tabIndex={0}
+        onMouseDown={handleMouseDown}
+        className={`absolute top-0 bottom-0 -left-1 w-2 cursor-col-resize z-30 group flex items-center justify-center transition-colors ${
+          isDragging ? "bg-blue-500/30" : "hover:bg-blue-500/25"
+        }`}
+        title="Drag to resize panel (280px - 640px)"
+      >
+        <div
+          className={`w-0.5 h-8 rounded-full transition-colors ${
+            isDragging ? "bg-blue-500" : "group-hover:bg-blue-500/60 bg-transparent"
+          }`}
+        />
+      </div>
       {/* Top Header with Tabs & Deselect */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-zinc-100/50 dark:bg-zinc-900/80 px-2.5">
-        <div className="flex items-center gap-1">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5">
+        <div className="flex items-center gap-1 h-full">
           <button
             type="button"
             onClick={() => setActiveTab("structure")}
-            className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${activeTab === "structure"
-                ? "bg-background text-foreground shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-              }`}
+            className={`h-full px-2 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+              activeTab === "structure"
+                ? "text-foreground border-b-2 border-zinc-900 dark:border-zinc-200 font-semibold"
+                : "text-muted-foreground hover:text-foreground border-b-2 border-transparent"
+            }`}
           >
             Structure
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("explanation")}
-            className={`px-2 py-0.5 text-xs font-medium rounded transition-colors ${activeTab === "explanation"
-                ? "bg-background text-foreground shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-              }`}
+            className={`h-full px-2 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+              activeTab === "explanation"
+                ? "text-foreground border-b-2 border-zinc-900 dark:border-zinc-200 font-semibold"
+                : "text-muted-foreground hover:text-foreground border-b-2 border-transparent"
+            }`}
           >
             Explanation
           </button>
@@ -786,12 +1023,12 @@ export function RightPane({
       </div>
 
       {/* Pane Content */}
-      <div className="flex flex-1 flex-col overflow-y-auto p-3 pb-8 text-foreground">
+      <div className="flex flex-1 flex-col min-w-0 w-full max-w-full overflow-x-hidden overflow-y-auto p-3 pb-8 text-foreground">
         {/* TAB: EXPLANATION */}
         {activeTab === "explanation" && (
-          <div className="flex flex-1 flex-col space-y-3">
-            <div className="flex items-center justify-between border-b border-border pb-2">
-              <div>
+          <div className="flex flex-1 flex-col min-w-0 w-full max-w-full overflow-x-hidden space-y-3">
+            <div className="min-w-0 flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+              <div className="min-w-0 flex-1">
                 <span className="font-mono text-[10px] uppercase text-muted-foreground tracking-wider">
                   {selectedFile
                     ? "File Explanation"
@@ -799,12 +1036,14 @@ export function RightPane({
                       ? "Folder Explanation"
                       : "Repository Explanation"}
                 </span>
-                <p className="font-mono text-xs font-semibold text-foreground break-all mt-0.5">
-                  {selectedFile
-                    ? selectedFile.relativePath
-                    : selectedFolderNode
-                      ? selectedFolderNode.folder
-                      : repoName}
+                <p className="font-mono text-xs font-semibold text-foreground min-w-0 break-all mt-0.5">
+                  {renderPathWithBreaks(
+                    selectedFile
+                      ? selectedFile.relativePath
+                      : selectedFolderNode
+                        ? selectedFolderNode.folder
+                        : repoName
+                  )}
                 </p>
               </div>
 
@@ -812,18 +1051,18 @@ export function RightPane({
               <div className="shrink-0 flex items-center gap-1">
                 {tracingActive === true ? (
                   <span
-                    className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded shrink-0"
                     title="LangSmith tracing is configured and recording runs"
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
                     Traced
                   </span>
                 ) : (
                   <span
-                    className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground bg-muted/60 border border-border px-1.5 py-0.5 rounded"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground bg-muted/60 border border-border px-1.5 py-0.5 rounded shrink-0"
                     title="LangSmith tracing is unconfigured; calls still succeed"
                   >
-                    <span className="h-1.5 w-1.5 rounded-full border border-muted-foreground" />
+                    <span className="h-1.5 w-1.5 rounded-full border border-muted-foreground shrink-0" />
                     Tracing unconfigured
                   </span>
                 )}
@@ -837,8 +1076,8 @@ export function RightPane({
               </div>
             )}
 
-            {/* In flight loading */}
-            {isExplaining && (
+            {/* In-flight loading (before first token arrives) */}
+            {isExplaining && !currentExplanation && (
               <div className="rounded border border-border bg-muted/20 p-4 text-center space-y-2">
                 <div className="flex items-center justify-center gap-2 text-xs font-mono text-muted-foreground">
                   <RefreshCw className="h-3.5 w-3.5 animate-spin text-foreground" />
@@ -850,8 +1089,8 @@ export function RightPane({
               </div>
             )}
 
-            {/* Current explanation view (In-pane retention) */}
-            {!isExplaining && currentExplanation && (
+            {/* Current explanation view (In-pane retention & live streaming) */}
+            {currentExplanation && (
               <div className="space-y-3">
                 {/* Staleness banner */}
                 {currentExplanation.isStale && (
@@ -875,37 +1114,45 @@ export function RightPane({
                   </div>
                 )}
 
-                {/* Prose content */}
-                <ExplanationRenderer
-                  content={currentExplanation.content}
-                  knownPaths={knownPaths}
-                  onSelectFile={onSelectFile}
-                />
+                {/* Prose content with live streaming indicator */}
+                <div className="relative min-w-0 w-full max-w-full overflow-x-hidden">
+                  <ExplanationRenderer
+                    content={currentExplanation.content}
+                    knownPaths={knownPaths}
+                    onSelectFile={handleSelectFilePath}
+                    onHoverPath={handleHoverPath}
+                  />
+                  {isExplaining && (
+                    <span className="inline-block w-1.5 h-3 ml-0.5 bg-blue-500 animate-pulse align-middle" />
+                  )}
+                </div>
 
                 {/* Meta details */}
-                <div className="flex items-center justify-between border-t border-border pt-2 text-[10px] font-mono text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    {currentExplanation.cached ? (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                        ⚡ Instant (cached)
+                {!isExplaining && (
+                  <div className="flex items-center justify-between border-t border-border pt-2 text-[10px] font-mono text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      {currentExplanation.cached ? (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                          ⚡ Instant (cached)
+                        </span>
+                      ) : (
+                        <span>Fresh run</span>
+                      )}
+                      <span>•</span>
+                      <span className="truncate max-w-[130px]" title={currentExplanation.model}>
+                        {currentExplanation.model.split("/").pop()}
                       </span>
-                    ) : (
-                      <span>Fresh run</span>
-                    )}
-                    <span>•</span>
-                    <span className="truncate max-w-[130px]" title={currentExplanation.model}>
-                      {currentExplanation.model.split("/").pop()}
-                    </span>
-                  </div>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleExplain(true)}
-                    className="hover:text-foreground underline underline-offset-2 cursor-pointer"
-                  >
-                    Re-explain
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => handleExplain(true)}
+                      className="hover:text-foreground underline underline-offset-2 cursor-pointer"
+                    >
+                      Re-explain
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -969,12 +1216,12 @@ export function RightPane({
                           : "Other")}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-start justify-between gap-2">
                     <p
-                      className="font-mono text-xs font-semibold text-foreground break-all select-text"
+                      className="font-mono text-xs font-semibold text-foreground min-w-0 break-all select-text"
                       title={selectedFile.path}
                     >
-                      {selectedFile.relativePath}
+                      {renderPathWithBreaks(selectedFile.relativePath)}
                     </p>
                     <button
                       type="button"
@@ -1224,13 +1471,13 @@ export function RightPane({
                       {selectedFolderNode.files.length} files
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-start justify-between gap-2">
                     <p
-                      className="font-mono text-xs font-semibold text-foreground break-all cursor-pointer hover:underline"
+                      className="font-mono text-xs font-semibold text-foreground min-w-0 break-all cursor-pointer hover:underline"
                       title={selectedFolderNode.folder}
                       onClick={() => onSelectNode(selectedFolderNode.folder)}
                     >
-                      {selectedFolderNode.folder}
+                      {renderPathWithBreaks(selectedFolderNode.folder)}
                     </p>
                     <button
                       type="button"

@@ -102,8 +102,14 @@ export function RoutesTable({
       ) : (
         <div className="space-y-1 max-h-60 overflow-y-auto pr-0.5">
           {filteredRoutes.map((route, idx) => {
-            const isHovered = hoveredId === route.sourceFile;
-            const isSelected = selectedId === route.sourceFile;
+            const isHovered =
+              hoveredId !== null &&
+              (hoveredId === route.sourceFile ||
+                route.sourceFile.replace(/^\/+/g, "") === hoveredId.replace(/^\/+/g, ""));
+            const isSelected =
+              selectedId !== null &&
+              (selectedId === route.sourceFile ||
+                route.sourceFile.replace(/^\/+/g, "") === selectedId.replace(/^\/+/g, ""));
             const methodStyle =
               METHOD_STYLES[route.method] ??
               "text-zinc-600 dark:text-zinc-400 bg-zinc-500/10 border-zinc-500/30";
