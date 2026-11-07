@@ -19,6 +19,8 @@ from ..evals.invented_paths import evaluate_live_explanation
 
 logger = logging.getLogger(__name__)
 
+FOLDER_PROMPT_LIMIT = 25
+
 
 def get_repo_name_sync(
     analysis_id: str,
@@ -104,15 +106,15 @@ def build_folder_prompt(
     """Build prompt for explaining a folded folder as an architectural module."""
     files_summary = "\n".join(
         f"- {f.get('path', f.get('relativePath', 'file'))} (role: {f.get('role', 'none')})"
-        for f in files[:25]
+        for f in files[:FOLDER_PROMPT_LIMIT]
     )
     in_summary = (
-        "\n".join(f"- {d}" for d in incoming_dependencies[:25])
+        "\n".join(f"- {d}" for d in incoming_dependencies[:FOLDER_PROMPT_LIMIT])
         if incoming_dependencies
         else "(none)"
     )
     out_summary = (
-        "\n".join(f"- {d}" for d in outgoing_dependencies[:25])
+        "\n".join(f"- {d}" for d in outgoing_dependencies[:FOLDER_PROMPT_LIMIT])
         if outgoing_dependencies
         else "(none)"
     )
@@ -345,11 +347,20 @@ async def explain_folder_stream(
     # 3. Live evaluation against exact paths shown to the model
     run_tree = get_current_run_tree()
     run_id = str(run_tree.id) if run_tree else None
-    folder_files = [f.get("path", f.get("relativePath", "")) for f in files]
+    folder_files = [
+        f.get("path", f.get("relativePath", ""))
+        for f in files[:FOLDER_PROMPT_LIMIT]
+    ]
+    eval_paths = [
+        folder_path,
+        *folder_files,
+        *incoming_dependencies[:FOLDER_PROMPT_LIMIT],
+        *outgoing_dependencies[:FOLDER_PROMPT_LIMIT],
+    ]
     eval_result = await asyncio.to_thread(
         evaluate_live_explanation,
         full_content,
-        folder_files + incoming_dependencies + outgoing_dependencies,
+        eval_paths,
         run_id=run_id,
     )
 
@@ -512,10 +523,19 @@ def explain_folder_traced(
     # 3. Live evaluation against exact paths shown to the model
     run_tree = get_current_run_tree()
     run_id = str(run_tree.id) if run_tree else None
-    folder_files = [f.get("path", f.get("relativePath", "")) for f in files]
+    folder_files = [
+        f.get("path", f.get("relativePath", ""))
+        for f in files[:FOLDER_PROMPT_LIMIT]
+    ]
+    eval_paths = [
+        folder_path,
+        *folder_files,
+        *incoming_dependencies[:FOLDER_PROMPT_LIMIT],
+        *outgoing_dependencies[:FOLDER_PROMPT_LIMIT],
+    ]
     eval_result = evaluate_live_explanation(
         content,
-        folder_files + incoming_dependencies + outgoing_dependencies,
+        eval_paths,
         run_id=run_id,
     )
 
