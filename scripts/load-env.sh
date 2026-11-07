@@ -15,16 +15,50 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 load_file() {
   local file="$1"
-  if [ -f "$file" ]; then
-    while IFS='=' read -r key val || [ -n "$key" ]; do
-      key="$(echo "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-      if [ -n "$key" ] && [[ ! "$key" =~ ^# ]]; then
-        # Strip outer quotes from val if any
-        val="$(echo "$val" | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-        export "$key"="$val"
-      fi
-    done < "$file"
-  fi
+  [ -f "$file" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    # Strip leading and trailing whitespace
+    line="$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [ -z "$line" ] && continue
+
+    # Ignore comments
+    [[ "$line" =~ ^# ]] && continue
+
+    # Strip optional export prefix
+    if [[ "$line" =~ ^export[[:space:]]+ ]]; then
+      line="${line#export}"
+      line="$(echo "$line" | sed -e 's/^[[:space:]]*//')"
+    fi
+
+    # Require an assignment operator
+    if [[ "$line" != *"="* ]]; then
+      continue
+    fi
+
+    local key="${line%%=*}"
+    local val="${line#*=}"
+
+    # Trim whitespace around key and value
+    key="$(echo "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    val="$(echo "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+
+    # Must be a valid identifier
+    [[ "$key" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || continue
+
+    # Strip outer single/double quotes or unquoted inline comments
+    if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+      val="${val#\"}"
+      val="${val%\"}"
+    elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+      val="${val#\'}"
+      val="${val%\'}"
+    else
+      val="$(echo "$val" | sed -E 's/[[:space:]]+#.*$//')"
+    fi
+
+    export "$key"="$val"
+  done < "$file"
 }
 
 load_file "$REPO_ROOT/apps/web/.env.local"
