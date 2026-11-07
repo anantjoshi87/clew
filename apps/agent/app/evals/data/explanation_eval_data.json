@@ -1,0 +1,80 @@
+[
+  {
+    "file_path": "apps/nextjs-app/src/lib/api-client.ts",
+    "lines": 68,
+    "role": "util",
+    "dependencies": [
+      "apps/nextjs-app/src/config/env.ts",
+      "apps/nextjs-app/src/components/ui/notifications/notifications-store.ts"
+    ],
+    "dependents": [
+      "apps/nextjs-app/src/lib/auth.tsx",
+      "apps/nextjs-app/src/features/discussions/api/get-discussions.ts",
+      "apps/nextjs-app/src/features/comments/api/create-comment.ts"
+    ],
+    "repo_name": "alan2207/bulletproof-react"
+  },
+  {
+    "file_path": "apps/nextjs-app/src/lib/auth.tsx",
+    "lines": 114,
+    "role": "service",
+    "dependencies": [
+      "apps/nextjs-app/src/lib/api-client.ts",
+      "apps/nextjs-app/src/types/api.ts",
+      "apps/nextjs-app/src/config/paths.ts"
+    ],
+    "dependents": [
+      "apps/nextjs-app/src/app/provider.tsx",
+      "apps/nextjs-app/src/features/auth/components/login-form.tsx",
+      "apps/nextjs-app/src/app/auth/layout.tsx"
+    ],
+    "repo_name": "alan2207/bulletproof-react"
+  },
+  {
+    "file_path": "apps/react-vite/src/types/api.ts",
+    "lines": 82,
+    "role": "model",
+    "dependencies": [],
+    "dependents": [
+      "apps/react-vite/src/components/ui/table/table.tsx",
+      "apps/react-vite/src/features/auth/components/register-form.tsx",
+      "apps/react-vite/src/features/discussions/api/get-discussion.ts"
+    ],
+    "repo_name": "alan2207/bulletproof-react"
+  },
+  {
+    "file_path": "app/api/chat/route.ts",
+    "lines": 94,
+    "role": "service",
+    "dependencies": [
+      "features/chat/chat-protection.ts",
+      "features/chat/chat-request.ts",
+      "features/chat/stream-model-response.ts"
+    ],
+    "dependents": [],
+    "repo_name": "adrianhajdin/llm-arena"
+  },
+  {
+    "file_path": "app/layout.tsx",
+    "lines": 56,
+    "role": "component",
+    "dependencies": [
+      "features/analytics/posthog-provider.tsx",
+      "features/theme/theme-provider.tsx",
+      "infrastructure/current-user.ts"
+    ],
+    "dependents": [],
+    "repo_name": "adrianhajdin/llm-arena"
+  },
+  {
+    "file_path": "apps/nextjs-pages/src/hooks/use-disclosure.ts",
+    "lines": 24,
+    "role": "hook",
+    "dependencies": [],
+    "dependents": [
+      "apps/nextjs-pages/src/components/ui/dialog/dialog.stories.tsx",
+      "apps/nextjs-pages/src/features/discussions/components/delete-discussion.tsx"
+    ],
+    "repo_name": "alan2207/bulletproof-react"
+  }
+]

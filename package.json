@@ -11,7 +11,10 @@
     "build:web": "npm run build --workspace=@clew/web",
     "build": "npm run build:web",
     "lint:web": "npm run lint --workspace=@clew/web",
-    "lint": "npm run lint:web"
+    "lint": "npm run lint:web",
+    "eval:invented": "cd apps/agent && uv run python -m app.evals.invented_paths",
+    "eval:roles": "cd apps/agent && uv run python -m app.evals.role_accuracy",
+    "eval:prompts": "cd apps/agent && uv run python -m app.evals.prompt_versions"
   },
   "devDependencies": {
     "concurrently": "^10.0.6"

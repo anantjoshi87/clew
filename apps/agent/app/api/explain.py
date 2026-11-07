@@ -9,11 +9,13 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 from langsmith import traceable
+from langsmith.run_helpers import get_current_run_tree
 from supabase import Client
 
 from ..core.client import ai_client
 from ..core.config import ALLOWED_NON_STRUCTURAL_ROLES, PINNED_MODEL, is_tracing_configured
 from ..db.cache import get_cached_explanation, set_cached_explanation
+from ..evals.invented_paths import evaluate_live_explanation
 
 logger = logging.getLogger(__name__)
 
@@ -237,7 +239,16 @@ async def explain_file_stream(
 
     full_content = "".join(accumulated).strip()
 
-    # 3. Cache write — only when content was produced
+    # 3. Live evaluation against exact paths shown to the model
+    run_tree = get_current_run_tree()
+    run_id = str(run_tree.id) if run_tree else None
+    eval_result = evaluate_live_explanation(
+        full_content,
+        [file_path, *dependencies, *dependents],
+        run_id=run_id,
+    )
+
+    # 4. Cache write — only when content was produced
     if full_content:
         await asyncio.to_thread(
             set_cached_explanation,
@@ -260,6 +271,8 @@ async def explain_file_stream(
             "hash": content_hash,
             "traced": is_tracing_configured(),
             "is_stale": False,
+            "invented_paths_score": eval_result.score,
+            "invented_paths": eval_result.invented_paths,
         },
     }
 
@@ -328,7 +341,17 @@ async def explain_folder_stream(
 
     full_content = "".join(accumulated).strip()
 
-    # 3. Cache write — only when content was produced
+    # 3. Live evaluation against exact paths shown to the model
+    run_tree = get_current_run_tree()
+    run_id = str(run_tree.id) if run_tree else None
+    folder_files = [f.get("path", f.get("relativePath", "")) for f in files]
+    eval_result = evaluate_live_explanation(
+        full_content,
+        folder_files + incoming_dependencies + outgoing_dependencies,
+        run_id=run_id,
+    )
+
+    # 4. Cache write — only when content was produced
     if full_content:
         await asyncio.to_thread(
             set_cached_explanation,
@@ -350,6 +373,8 @@ async def explain_folder_stream(
             "hash": content_hash,
             "traced": is_tracing_configured(),
             "is_stale": False,
+            "invented_paths_score": eval_result.score,
+            "invented_paths": eval_result.invented_paths,
         },
     }
 
@@ -404,7 +429,16 @@ def explain_file_traced(
     response = ai_client.invoke(prompt)
     content = str(response.content).strip()
 
-    # 3. Cache write
+    # 3. Live evaluation against exact paths shown to the model
+    run_tree = get_current_run_tree()
+    run_id = str(run_tree.id) if run_tree else None
+    eval_result = evaluate_live_explanation(
+        content,
+        [file_path, *dependencies, *dependents],
+        run_id=run_id,
+    )
+
+    # 4. Cache write
     set_cached_explanation(
         organization_id=org_id,
         model=PINNED_MODEL,
@@ -422,6 +456,8 @@ def explain_file_traced(
         "cached": False,
         "model": PINNED_MODEL,
         "hash": content_hash,
+        "invented_paths_score": eval_result.score,
+        "invented_paths": eval_result.invented_paths,
     }
 
 
@@ -471,7 +507,17 @@ def explain_folder_traced(
     response = ai_client.invoke(prompt)
     content = str(response.content).strip()
 
-    # 3. Cache write
+    # 3. Live evaluation against exact paths shown to the model
+    run_tree = get_current_run_tree()
+    run_id = str(run_tree.id) if run_tree else None
+    folder_files = [f.get("path", f.get("relativePath", "")) for f in files]
+    eval_result = evaluate_live_explanation(
+        content,
+        folder_files + incoming_dependencies + outgoing_dependencies,
+        run_id=run_id,
+    )
+
+    # 4. Cache write
     set_cached_explanation(
         organization_id=org_id,
         model=PINNED_MODEL,
@@ -488,6 +534,8 @@ def explain_folder_traced(
         "cached": False,
         "model": PINNED_MODEL,
         "hash": content_hash,
+        "invented_paths_score": eval_result.score,
+        "invented_paths": eval_result.invented_paths,
     }
 
 

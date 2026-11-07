@@ -6,11 +6,10 @@ the model name forms the prefix of every cache key.
 """
 
 import os
-from pathlib import Path
-from dotenv import load_dotenv
+from .env import load_environment
 
-# Load agent environment configuration
-load_dotenv(Path(__file__).resolve().parents[2] / ".env.local")
+# Ensure unified environment is loaded
+load_environment()
 
 # Pinned model version: never a moving alias
 PINNED_MODEL = "openai/gpt-oss-120b"
