@@ -41,10 +41,16 @@ load_file() {
 
     # Trim whitespace around key and value
     key="$(echo "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    val="$(echo "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 
     # Must be a valid identifier
     [[ "$key" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || continue
+
+    # Skip exporting if already defined in the caller's environment
+    if eval "[ -n \"\${$key+x}\" ]"; then
+      continue
+    fi
+
+    val="$(echo "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 
     # Strip outer single/double quotes or unquoted inline comments
     if [[ "$val" =~ ^\"(.*)\"$ ]]; then
