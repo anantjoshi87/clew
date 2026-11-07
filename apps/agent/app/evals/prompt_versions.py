@@ -322,16 +322,12 @@ def run_prompt_comparison() -> dict[str, Any]:
                 else getattr(eval_results, "results", [])
             ) or []
             for f in feedback_list:
-                key = (
-                    f.get("key")
-                    if isinstance(f, dict)
-                    else getattr(f, "key", None)
-                )
-                score = (
-                    f.get("score")
-                    if isinstance(f, dict)
-                    else getattr(f, "score", None)
-                )
+                if isinstance(f, dict):
+                    key = f.get("key")
+                    score = f.get("score")
+                else:
+                    key = getattr(f, "key", None)
+                    score = getattr(f, "score", None)
                 if key == "specificity_and_usefulness":
                     if score is not None:
                         specificity_scores.append(float(score))
