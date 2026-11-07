@@ -3,7 +3,7 @@
 import React, { useActionState } from "react";
 import { submitRepositoryAction, type SubmitRepoState } from "@/server/actions";
 
-export function AnalyzeRepoForm() {
+export function AnalyzeRepoForm({ initialRepo = "" }: { initialRepo?: string }) {
   const [state, formAction, isPending] = useActionState<SubmitRepoState | null, FormData>(
     submitRepositoryAction,
     null
@@ -17,6 +17,7 @@ export function AnalyzeRepoForm() {
             type="text"
             name="repoUrl"
             id="repo-url-input"
+            defaultValue={initialRepo}
             required
             disabled={isPending}
             placeholder="e.g. https://github.com/owner/repo or owner/repo"
