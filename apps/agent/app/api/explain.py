@@ -242,7 +242,8 @@ async def explain_file_stream(
     # 3. Live evaluation against exact paths shown to the model
     run_tree = get_current_run_tree()
     run_id = str(run_tree.id) if run_tree else None
-    eval_result = evaluate_live_explanation(
+    eval_result = await asyncio.to_thread(
+        evaluate_live_explanation,
         full_content,
         [file_path, *dependencies, *dependents],
         run_id=run_id,
@@ -345,7 +346,8 @@ async def explain_folder_stream(
     run_tree = get_current_run_tree()
     run_id = str(run_tree.id) if run_tree else None
     folder_files = [f.get("path", f.get("relativePath", "")) for f in files]
-    eval_result = evaluate_live_explanation(
+    eval_result = await asyncio.to_thread(
+        evaluate_live_explanation,
         full_content,
         folder_files + incoming_dependencies + outgoing_dependencies,
         run_id=run_id,
