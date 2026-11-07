@@ -12,12 +12,18 @@
 
 import React from "react";
 import Link from "next/link";
-import { useAuth } from "@clerk/nextjs";
+import { useAuth, UserButton } from "@clerk/nextjs";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { GITHUB_URL, LINKEDIN_URL } from "@/lib/constants";
 
-export function LandingHeader() {
-  const { isSignedIn } = useAuth();
+interface LandingHeaderProps {
+  initialIsSignedIn?: boolean;
+}
+
+export function LandingHeader({ initialIsSignedIn }: LandingHeaderProps = {}) {
+  const { isSignedIn: clientIsSignedIn, isLoaded } = useAuth();
+  const isSignedIn = isLoaded ? Boolean(clientIsSignedIn) : Boolean(initialIsSignedIn);
 
   return (
     <header className="sticky top-0 z-50 h-14 w-full border-b border-[var(--border-subtle)] bg-background/90 backdrop-blur-sm">
@@ -84,12 +90,23 @@ export function LandingHeader() {
 
           {/* Primary Entry Action */}
           {isSignedIn ? (
-            <Link
-              href="/workspace"
-              className="rounded bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-background transition-opacity hover:opacity-90"
-            >
-              Open workspace
-            </Link>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/workspace"
+                className="rounded bg-foreground px-3 py-1.5 font-mono text-xs font-medium text-background transition-opacity hover:opacity-90"
+              >
+                Open workspace
+              </Link>
+              <UserButton
+                userProfileProps={{ appearance: clerkAppearance }}
+                appearance={{
+                  ...clerkAppearance,
+                  elements: {
+                    avatarBox: "h-6 w-6",
+                  },
+                }}
+              />
+            </div>
           ) : (
             <Link
               href="/sign-in"

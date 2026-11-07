@@ -28,6 +28,10 @@ export function HeroConsole() {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  if (isSignedIn) {
+    return null;
+  }
+
   const validateUrl = (raw: string): string | null => {
     const trimmed = raw.trim();
     if (!trimmed) {

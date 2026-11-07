@@ -10,6 +10,7 @@
  */
 
 import React from "react";
+import { auth } from "@clerk/nextjs/server";
 import { LandingHeader } from "@/components/landing/landing-header";
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { HeroConsole } from "@/components/landing/hero-console";
@@ -30,11 +31,16 @@ export const metadata = {
     "Clew parses public TypeScript and JavaScript repositories into exact dependency graphs using Tree-sitter AST and SCIP symbol indices. Explanations trace grounded code facts with no LLM hallucinations.",
 };
 
-export default function LandingPage() {
+export const instant = false;
+
+export default async function LandingPage() {
+  const { userId } = await auth();
+  const isSignedIn = Boolean(userId);
+
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground antialiased selection:bg-[var(--bg-selection)]">
       {/* 1. Sticky Header */}
-      <LandingHeader />
+      <LandingHeader initialIsSignedIn={isSignedIn} />
 
       {/* 2. Main Landmark */}
       <main id="main-content" className="w-full flex-1">
@@ -59,17 +65,17 @@ export default function LandingPage() {
             {/* Lead Paragraph (48ch max measure) */}
             <p className="mb-8 max-w-[48ch] text-sm leading-relaxed text-muted-foreground md:text-base">
               Clew parses TypeScript and JavaScript repositories into exact dependency graphs
-              using Tree-sitter AST and SCIP symbol indices. Explanations trace grounded code
+              using ts-morph AST. Explanations trace grounded code
               facts with zero LLM speculation.
             </p>
 
             {/* Hero Command Dock Console */}
-            <HeroConsole />
+            {!isSignedIn && <HeroConsole />}
 
             {/* Hero Schematic Frame */}
             <SchematicFrame
               headerLabel="MULTI-LAYER DEPENDENCY TOPOLOGY // RESOLUTION MATRIX"
-              className="mt-12"
+              className={isSignedIn ? "mt-4" : "mt-12"}
             >
               <HeroSvg />
             </SchematicFrame>
