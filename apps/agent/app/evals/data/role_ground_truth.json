@@ -1,0 +1,262 @@
+[
+  {
+    "file_path": "src/components/ui/button.tsx",
+    "lines": 58,
+    "imports": ["react", "@radix-ui/react-slot", "class-variance-authority", "@/lib/utils"],
+    "imported_by": ["src/components/navbar.tsx", "src/components/login-form.tsx", "src/components/sidebar.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/components/ui/dialog.tsx",
+    "lines": 112,
+    "imports": ["react", "@radix-ui/react-dialog", "lucide-react", "@/lib/utils"],
+    "imported_by": ["src/components/confirm-modal.tsx", "src/components/user-settings-dialog.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/components/ui/dropdown-menu.tsx",
+    "lines": 140,
+    "imports": ["react", "@radix-ui/react-dropdown-menu", "lucide-react", "@/lib/utils"],
+    "imported_by": ["src/components/navbar.tsx", "src/components/action-menu.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/components/ui/input.tsx",
+    "lines": 35,
+    "imports": ["react", "@/lib/utils"],
+    "imported_by": ["src/components/login-form.tsx", "src/components/search-bar.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/components/canvas/left-rail.tsx",
+    "lines": 95,
+    "imports": ["react", "lucide-react", "@/lib/utils", "@/components/ui/button"],
+    "imported_by": ["src/components/canvas/workspace.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/components/canvas/right-pane.tsx",
+    "lines": 210,
+    "imports": ["react", "@/lib/utils", "@/components/ui/badge", "@/components/ui/tabs"],
+    "imported_by": ["src/components/canvas/workspace.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/components/forms/login-form.tsx",
+    "lines": 84,
+    "imports": ["react", "react-hook-form", "zod", "@/components/ui/button", "@/components/ui/input"],
+    "imported_by": ["src/app/login/page.tsx"],
+    "ground_truth_role": "component"
+  },
+  {
+    "file_path": "src/hooks/use-disclosure.ts",
+    "lines": 28,
+    "imports": ["react"],
+    "imported_by": ["src/components/confirm-modal.tsx", "src/components/sidebar.tsx"],
+    "ground_truth_role": "hook"
+  },
+  {
+    "file_path": "src/hooks/use-media-query.ts",
+    "lines": 32,
+    "imports": ["react"],
+    "imported_by": ["src/components/navbar.tsx", "src/components/canvas/workspace.tsx"],
+    "ground_truth_role": "hook"
+  },
+  {
+    "file_path": "src/hooks/use-local-storage.ts",
+    "lines": 44,
+    "imports": ["react"],
+    "imported_by": ["src/components/theme-toggle.tsx", "src/components/canvas/right-pane.tsx"],
+    "ground_truth_role": "hook"
+  },
+  {
+    "file_path": "src/hooks/use-debounce.ts",
+    "lines": 26,
+    "imports": ["react"],
+    "imported_by": ["src/components/search-bar.tsx", "src/components/canvas/search-filter.tsx"],
+    "ground_truth_role": "hook"
+  },
+  {
+    "file_path": "src/hooks/use-mounted.ts",
+    "lines": 18,
+    "imports": ["react"],
+    "imported_by": ["src/components/theme-provider.tsx", "src/components/canvas/graph-canvas.tsx"],
+    "ground_truth_role": "hook"
+  },
+  {
+    "file_path": "next.config.js",
+    "lines": 24,
+    "imports": [],
+    "imported_by": [],
+    "ground_truth_role": "config"
+  },
+  {
+    "file_path": "tsconfig.json",
+    "lines": 38,
+    "imports": [],
+    "imported_by": [],
+    "ground_truth_role": "config"
+  },
+  {
+    "file_path": "components.json",
+    "lines": 20,
+    "imports": [],
+    "imported_by": [],
+    "ground_truth_role": "config"
+  },
+  {
+    "file_path": "tailwind.config.ts",
+    "lines": 65,
+    "imports": ["tailwindcss/plugin"],
+    "imported_by": [],
+    "ground_truth_role": "config"
+  },
+  {
+    "file_path": "eslint.config.js",
+    "lines": 42,
+    "imports": ["@eslint/js", "typescript-eslint"],
+    "imported_by": [],
+    "ground_truth_role": "config"
+  },
+  {
+    "file_path": "vite.config.ts",
+    "lines": 35,
+    "imports": ["vite", "@vitejs/plugin-react", "vite-tsconfig-paths"],
+    "imported_by": [],
+    "ground_truth_role": "config"
+  },
+  {
+    "file_path": "src/lib/utils.ts",
+    "lines": 14,
+    "imports": ["clsx", "tailwind-merge"],
+    "imported_by": ["src/components/ui/button.tsx", "src/components/ui/dialog.tsx", "src/components/navbar.tsx"],
+    "ground_truth_role": "util"
+  },
+  {
+    "file_path": "src/utils/format.ts",
+    "lines": 48,
+    "imports": ["date-fns"],
+    "imported_by": ["src/components/canvas/right-pane.tsx", "src/components/analysis-view.tsx"],
+    "ground_truth_role": "util"
+  },
+  {
+    "file_path": "src/utils/slugify.ts",
+    "lines": 22,
+    "imports": [],
+    "imported_by": ["src/services/project-service.ts", "src/services/analysis-service.ts"],
+    "ground_truth_role": "util"
+  },
+  {
+    "file_path": "src/utils/crypto.ts",
+    "lines": 36,
+    "imports": ["crypto"],
+    "imported_by": ["src/services/auth-service.ts", "src/services/session-service.ts"],
+    "ground_truth_role": "util"
+  },
+  {
+    "file_path": "src/utils/math-helpers.ts",
+    "lines": 30,
+    "imports": [],
+    "imported_by": ["src/lib/graph/layout.ts", "src/lib/graph/clustering.ts"],
+    "ground_truth_role": "util"
+  },
+  {
+    "file_path": "src/services/auth-service.ts",
+    "lines": 120,
+    "imports": ["@/repositories/user-repository", "@/utils/crypto", "@/models/user"],
+    "imported_by": ["src/app/api/auth/route.ts", "src/server/auth-actions.ts"],
+    "ground_truth_role": "service"
+  },
+  {
+    "file_path": "src/services/payment-service.ts",
+    "lines": 165,
+    "imports": ["stripe", "@/repositories/order-repository", "@/models/payment"],
+    "imported_by": ["src/app/api/webhook/stripe/route.ts", "src/server/checkout-actions.ts"],
+    "ground_truth_role": "service"
+  },
+  {
+    "file_path": "src/services/email-service.ts",
+    "lines": 75,
+    "imports": ["resend", "@/models/email-template"],
+    "imported_by": ["src/services/auth-service.ts", "src/server/invite-actions.ts"],
+    "ground_truth_role": "service"
+  },
+  {
+    "file_path": "src/services/analysis-service.ts",
+    "lines": 190,
+    "imports": ["@/repositories/analysis-repository", "@/repositories/file-repository", "@/models/analysis"],
+    "imported_by": ["src/app/api/analyze/route.ts", "src/server/pipeline/runner.ts"],
+    "ground_truth_role": "service"
+  },
+  {
+    "file_path": "src/services/cache-service.ts",
+    "lines": 88,
+    "imports": ["ioredis", "@/utils/crypto"],
+    "imported_by": ["src/services/analysis-service.ts", "src/server/explain-actions.ts"],
+    "ground_truth_role": "service"
+  },
+  {
+    "file_path": "src/models/user.ts",
+    "lines": 42,
+    "imports": ["zod"],
+    "imported_by": ["src/services/auth-service.ts", "src/repositories/user-repository.ts"],
+    "ground_truth_role": "model"
+  },
+  {
+    "file_path": "src/models/analysis.ts",
+    "lines": 55,
+    "imports": ["zod", "@/models/project"],
+    "imported_by": ["src/services/analysis-service.ts", "src/repositories/analysis-repository.ts"],
+    "ground_truth_role": "model"
+  },
+  {
+    "file_path": "src/models/payment.ts",
+    "lines": 35,
+    "imports": ["zod"],
+    "imported_by": ["src/services/payment-service.ts", "src/repositories/order-repository.ts"],
+    "ground_truth_role": "model"
+  },
+  {
+    "file_path": "src/models/project.ts",
+    "lines": 48,
+    "imports": ["zod"],
+    "imported_by": ["src/services/project-service.ts", "src/repositories/project-repository.ts"],
+    "ground_truth_role": "model"
+  },
+  {
+    "file_path": "src/models/edge.ts",
+    "lines": 32,
+    "imports": ["zod"],
+    "imported_by": ["src/services/analysis-service.ts", "src/repositories/edge-repository.ts"],
+    "ground_truth_role": "model"
+  },
+  {
+    "file_path": "src/repositories/user-repository.ts",
+    "lines": 95,
+    "imports": ["@/db/client", "@/models/user"],
+    "imported_by": ["src/services/auth-service.ts"],
+    "ground_truth_role": "repository"
+  },
+  {
+    "file_path": "src/repositories/analysis-repository.ts",
+    "lines": 130,
+    "imports": ["@/db/client", "@/models/analysis"],
+    "imported_by": ["src/services/analysis-service.ts"],
+    "ground_truth_role": "repository"
+  },
+  {
+    "file_path": "src/repositories/order-repository.ts",
+    "lines": 110,
+    "imports": ["@/db/client", "@/models/payment"],
+    "imported_by": ["src/services/payment-service.ts"],
+    "ground_truth_role": "repository"
+  },
+  {
+    "file_path": "src/repositories/file-repository.ts",
+    "lines": 85,
+    "imports": ["@/db/client", "@/models/file"],
+    "imported_by": ["src/services/analysis-service.ts"],
+    "ground_truth_role": "repository"
+  }
+]
+
