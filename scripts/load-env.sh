@@ -13,6 +13,8 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+_LOADED_BY_SCRIPT=" "
+
 load_file() {
   local file="$1"
   [ -f "$file" ] || return 0
@@ -47,7 +49,10 @@ load_file() {
 
     # Skip exporting if already defined in the caller's environment
     if eval "[ -n \"\${$key+x}\" ]"; then
-      continue
+      case "$_LOADED_BY_SCRIPT" in
+        *" $key "*) ;;
+        *) continue ;;
+      esac
     fi
 
     val="$(echo "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
@@ -64,13 +69,25 @@ load_file() {
     fi
 
     export "$key"="$val"
+    case "$_LOADED_BY_SCRIPT" in
+      *" $key "*) ;;
+      *) _LOADED_BY_SCRIPT="${_LOADED_BY_SCRIPT}${key} " ;;
+    esac
   done < "$file"
 }
 
-load_file "$REPO_ROOT/apps/web/.env.local"
-load_file "$REPO_ROOT/apps/agent/.env.local"
+# Load lower-priority files before higher-priority files to match Python load_environment():
+# 1. root .env (lowest)
+# 2. root .env.local
+# 3. apps/web/.env.local
+# 4. apps/agent/.env.local (highest, overrides root and web duplicate keys)
+if [ -f "$REPO_ROOT/.env" ]; then
+  load_file "$REPO_ROOT/.env"
+fi
 if [ -f "$REPO_ROOT/.env.local" ]; then
   load_file "$REPO_ROOT/.env.local"
 fi
+load_file "$REPO_ROOT/apps/web/.env.local"
+load_file "$REPO_ROOT/apps/agent/.env.local"
 
 echo "Clew environment variables loaded into current shell."
