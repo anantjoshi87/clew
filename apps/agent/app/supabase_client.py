@@ -5,14 +5,12 @@ with the public Anon Key, never the service role key.
 """
 
 import os
-from pathlib import Path
-from dotenv import load_dotenv
 from supabase import Client, ClientOptions, create_client
 from .auth import AuthenticatedUser
+from .core.env import load_environment
 
-# Load environment configuration
-load_dotenv(Path(__file__).resolve().parents[1] / ".env.local")
-load_dotenv(Path(__file__).resolve().parents[2] / "web" / ".env.local")
+# Ensure unified environment is loaded
+load_environment()
 
 
 def get_supabase_client(user: AuthenticatedUser) -> Client:
