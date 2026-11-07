@@ -50,6 +50,6 @@ class StatusResponse(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    analysis_id: str = Field(min_length=1)
+    analysis_id: str | None = None
     message: str = Field(min_length=1)
 

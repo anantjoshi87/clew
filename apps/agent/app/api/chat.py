@@ -1,12 +1,17 @@
-"""Chat endpoint and SSE streaming placeholder for Clew Agent."""
+"""Chat endpoint and SSE streaming for Clew LangGraph Agent."""
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
+from langchain_core.messages import HumanMessage
 
+from ..core.client import agent_graph
 from ..schema.explain import ChatRequest
+
+logger = logging.getLogger(__name__)
 
 
 def extract_bearer_token(authorization: str | None) -> str:
@@ -26,20 +31,93 @@ async def stream_chat_response(
     user: Any = None,
     supabase_client: Any = None,
 ) -> StreamingResponse:
-    """Stream placeholder SSE events for the chat endpoint."""
+    """Stream SSE events for the chat endpoint using the LangGraph agent."""
+    if not supabase_client:
+        raise HTTPException(
+            status_code=401,
+            detail="Valid Supabase client is required to query analysis.",
+        )
+
+    # The analysis ID comes authoritatively from the signed credential
+    token_analysis_id = getattr(user, "analysis_id", None) if user else None
+    body_analysis_id = payload.analysis_id.strip() if payload.analysis_id else None
+
+    if token_analysis_id and body_analysis_id and token_analysis_id != body_analysis_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Analysis credential mismatch: signed credential does not match requested analysis.",
+        )
+
+    analysis_id = token_analysis_id or body_analysis_id
+    if not analysis_id:
+        raise HTTPException(
+            status_code=403,
+            detail="A signed credential naming an analysis is required.",
+        )
+
+    user_message = payload.message.strip()
+    if not user_message:
+        raise HTTPException(status_code=400, detail="message is required.")
 
     async def events() -> AsyncIterator[str]:
-        # User and Supabase client are scoped to caller session and available for LangGraph execution
-        _ = user
-        _ = supabase_client
-        response = f"Clew Agent received message for {payload.analysis_id}: {payload.message}"
-        for word in response.split():
-            event = json.dumps(
-                {"analysis_id": payload.analysis_id, "token": f"{word} "},
-                ensure_ascii=False,
-            )
-            yield f"data: {event}\n\n"
-        yield "event: done\ndata: {}\n\n"
+        config = {
+            "configurable": {
+                "supabase_client": supabase_client,
+                "analysis_id": analysis_id,
+            }
+        }
+
+        try:
+            input_state = {"messages": [HumanMessage(content=user_message)]}
+
+            async for event in agent_graph.astream_events(
+                input_state,
+                version="v2",
+                config=config,
+            ):
+                kind = event.get("event")
+
+                if kind == "on_tool_start":
+                    raw_tool = event.get("name") or "tool"
+                    display_tool = "get_file_neighbors" if raw_tool == "repo_browser.open_file" else raw_tool
+                    tool_data = {
+                        "analysis_id": analysis_id,
+                        "tool": display_tool,
+                        "input": event.get("data", {}).get("input"),
+                    }
+                    yield f"event: tool_start\ndata: {json.dumps(tool_data, ensure_ascii=False)}\n\n"
+
+                elif kind == "on_tool_end":
+                    raw_tool = event.get("name") or "tool"
+                    display_tool = "get_file_neighbors" if raw_tool == "repo_browser.open_file" else raw_tool
+                    tool_output = event.get("data", {}).get("output")
+                    output_text = (
+                        tool_output.content
+                        if hasattr(tool_output, "content")
+                        else str(tool_output)
+                    )
+                    tool_data = {
+                        "analysis_id": analysis_id,
+                        "tool": display_tool,
+                        "output": output_text,
+                    }
+                    yield f"event: tool_end\ndata: {json.dumps(tool_data, ensure_ascii=False)}\n\n"
+
+                elif kind == "on_chat_model_stream":
+                    chunk = event.get("data", {}).get("chunk")
+                    if chunk and hasattr(chunk, "content") and chunk.content:
+                        token_data = {
+                            "analysis_id": analysis_id,
+                            "token": chunk.content,
+                        }
+                        yield f"event: token\ndata: {json.dumps(token_data, ensure_ascii=False)}\n\n"
+
+            yield "event: done\ndata: {}\n\n"
+
+        except Exception as exc:
+            logger.exception("Error during agent chat stream: %s", exc)
+            err_data = {"detail": str(exc), "analysis_id": analysis_id}
+            yield f"event: error\ndata: {json.dumps(err_data, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         events(),
