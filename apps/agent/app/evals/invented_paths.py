@@ -14,6 +14,7 @@ import argparse
 import logging
 import os
 import re
+import sys
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -510,7 +511,7 @@ def run_cli() -> None:
         exps = fetch_recent_explanations_from_db(limit=args.limit)
     except Exception as e:
         print(f"Error connecting to database: {e}")
-        return
+        sys.exit(1)
 
     print(f"\nEvaluating {len(exps)} recent real explanations from database...\n")
 
@@ -548,6 +549,9 @@ def run_cli() -> None:
         f"Summary: {passed_count}/{total_evaluated} explanations passed ({overall_accuracy:.1f}%)"
     )
     print("--------------------------------------------------")
+
+    if total_evaluated == 0:
+        sys.exit(1)
 
     if failures:
         print(f"\nFlagged Failures ({len(failures)}):")
