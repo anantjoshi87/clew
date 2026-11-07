@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -180,19 +181,20 @@ Respond strictly with a JSON object in this exact format:
         json_match = re.search(r"\{.*\}", text, re.DOTALL)
         if json_match:
             data = json.loads(json_match.group(0))
-            score = float(data.get("score", 0.5))
+            raw_score = data.get("score")
+            score = float(raw_score) if raw_score is not None else None
             reason = str(data.get("reason", ""))
         else:
-            score = 0.5
+            score = None
             reason = "Failed to parse judge output"
     except Exception as e:
         logger.warning("Judge evaluation failed: %s", e)
-        score = 0.5
+        score = None
         reason = f"Error: {e}"
 
     return {
         "key": "specificity_and_usefulness",
-        "score": round(max(0.0, min(1.0, score)), 3),
+        "score": round(max(0.0, min(1.0, score)), 3) if score is not None else None,
         "comment": reason,
     }
 
@@ -303,24 +305,60 @@ def run_prompt_comparison() -> dict[str, Any]:
     )
 
     # Compute aggregate scores from evaluation results
-    def extract_scores(results: Any) -> dict[str, float]:
+    def extract_scores(results: Any, experiment_name: str = "") -> dict[str, float]:
         specificity_scores: list[float] = []
         path_scores: list[float] = []
+        missing_judge_scores = 0
+
         for r in results:
-            feedback = r.get("evaluation_results", {}).get("results", [])
-            for f in feedback:
-                key = getattr(f, "key", None) or f.get("key")
-                score = getattr(f, "score", None) or f.get("score")
-                if score is not None:
-                    if key == "specificity_and_usefulness":
+            eval_results = (
+                r.get("evaluation_results")
+                if isinstance(r, dict)
+                else getattr(r, "evaluation_results", None)
+            ) or {}
+            feedback_list = (
+                eval_results.get("results")
+                if isinstance(eval_results, dict)
+                else getattr(eval_results, "results", [])
+            ) or []
+            for f in feedback_list:
+                key = (
+                    f.get("key")
+                    if isinstance(f, dict)
+                    else getattr(f, "key", None)
+                )
+                score = (
+                    f.get("score")
+                    if isinstance(f, dict)
+                    else getattr(f, "score", None)
+                )
+                if key == "specificity_and_usefulness":
+                    if score is not None:
                         specificity_scores.append(float(score))
-                    elif key == "invented_paths_score":
+                    else:
+                        missing_judge_scores += 1
+                elif key == "invented_paths_score":
+                    if score is not None:
                         path_scores.append(float(score))
-        avg_spec = (
-            sum(specificity_scores) / len(specificity_scores)
-            if specificity_scores
-            else 0.0
-        )
+
+        if missing_judge_scores > 0:
+            exp_suffix = f" for '{experiment_name}'" if experiment_name else ""
+            print(
+                f"Warning: Excluded {missing_judge_scores} missing/failed judge score(s){exp_suffix}."
+            )
+            logger.warning(
+                "Excluded %d missing or failed judge score(s)%s.",
+                missing_judge_scores,
+                exp_suffix,
+            )
+
+        if not specificity_scores:
+            exp_suffix = f" in experiment '{experiment_name}'" if experiment_name else ""
+            raise RuntimeError(
+                f"No valid judge scores remain for comparison{exp_suffix}."
+            )
+
+        avg_spec = sum(specificity_scores) / len(specificity_scores)
         avg_path = (
             sum(path_scores) / len(path_scores) if path_scores else 0.0
         )
@@ -331,8 +369,8 @@ def run_prompt_comparison() -> dict[str, Any]:
             "overall": round(overall, 3),
         }
 
-    retired_scores = extract_scores(retired_results)
-    current_scores = extract_scores(current_results)
+    retired_scores = extract_scores(retired_results, "prompt-v1-retired")
+    current_scores = extract_scores(current_results, "prompt-v2-current")
 
     diff_overall = current_scores["overall"] - retired_scores["overall"]
     diff_spec = current_scores["specificity"] - retired_scores["specificity"]
