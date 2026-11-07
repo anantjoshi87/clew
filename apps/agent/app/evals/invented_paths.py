@@ -270,6 +270,19 @@ def check_invented_paths(
     )
 
 
+_ls_client: Any | None = None
+
+
+def _get_langsmith_client() -> Any:
+    """Return a cached module-level LangSmith Client instance."""
+    global _ls_client
+    if _ls_client is None:
+        from langsmith import Client
+
+        _ls_client = Client()
+    return _ls_client
+
+
 def evaluate_live_explanation(
     content: str,
     allowed_paths: Iterable[str],
@@ -280,9 +293,7 @@ def evaluate_live_explanation(
 
     if run_id and is_tracing_configured():
         try:
-            from langsmith import Client
-
-            ls_client = Client()
+            ls_client = _get_langsmith_client()
             comment = None
             if result.invented_paths:
                 comment = f"Invented paths ({len(result.invented_paths)}): {', '.join(result.invented_paths)}"
@@ -294,7 +305,11 @@ def evaluate_live_explanation(
                 comment=comment,
             )
         except Exception:
-            logger.debug("Failed to submit live LangSmith feedback for run %s", run_id)
+            logger.warning(
+                "Failed to submit live LangSmith feedback for run %s",
+                run_id,
+                exc_info=True,
+            )
 
     return result
 
