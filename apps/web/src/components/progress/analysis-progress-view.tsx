@@ -3,12 +3,13 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useSession } from "@clerk/nextjs";
+import { useSession, UserButton } from "@clerk/nextjs";
 import { Check, AlertCircle, ChevronLeft, ArrowLeft } from "lucide-react";
 import { Analysis, AnalysisStatus, PipelineStage } from "@/lib/types";
 import { useSupabaseClient } from "@/lib/supabase/client";
 import { DeleteRepoButton } from "@/components/dashboard/delete-repo-button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 
 interface AnalysisProgressViewProps {
   initialAnalysis: Analysis;
@@ -272,6 +273,15 @@ export function AnalysisProgressView({
             <span className="uppercase tracking-wider">{status}</span>
           </div>
           <ThemeToggle />
+          <UserButton
+            userProfileProps={{ appearance: clerkAppearance }}
+            appearance={{
+              ...clerkAppearance,
+              elements: {
+                avatarBox: "h-6 w-6",
+              },
+            }}
+          />
         </div>
       </header>
 

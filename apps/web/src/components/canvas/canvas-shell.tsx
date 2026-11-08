@@ -11,11 +11,13 @@
 
 import React, { useState, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { UserButton } from "@clerk/nextjs";
 import { ChevronLeft } from "lucide-react";
 import type { ParseResult, ParsedFile } from "../../../parser/types";
 import { getFileCategories } from "@/lib/categories";
 import { computeFoldedNodes } from "@/lib/graph/folding";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 import { LeftRail } from "./left-rail";
 import { RightPane } from "./right-pane";
 import { GraphCanvas } from "./graph-canvas";
@@ -148,6 +150,15 @@ export function CanvasShell({
             </span>
           </div>
           <ThemeToggle />
+          <UserButton
+            userProfileProps={{ appearance: clerkAppearance }}
+            appearance={{
+              ...clerkAppearance,
+              elements: {
+                avatarBox: "h-6 w-6",
+              },
+            }}
+          />
         </div>
       </header>
 
