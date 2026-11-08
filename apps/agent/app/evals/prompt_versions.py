@@ -306,6 +306,7 @@ def run_prompt_comparison() -> dict[str, Any]:
 
     # Compute aggregate scores from evaluation results
     def extract_scores(results: Any, experiment_name: str = "") -> dict[str, float]:
+        """Extract and aggregate evaluation scores from LangSmith experiment results."""
         specificity_scores: list[float] = []
         path_scores: list[float] = []
         missing_judge_scores = 0

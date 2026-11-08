@@ -106,6 +106,13 @@ export function AskPanel({
     textareaRef.current?.focus();
   }, []);
 
+  // Abort any in-flight stream on unmount
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
   const toggleToolExpand = (toolId: string) => {
     setExpandedTools((prev) => ({ ...prev, [toolId]: !prev[toolId] }));
   };
@@ -183,11 +190,21 @@ export function AskPanel({
         if (!response.ok) {
           let errorDetail = `HTTP ${response.status} ${response.statusText}`;
           try {
-            const errJson = await response.json();
-            if (errJson.detail) errorDetail = errJson.detail;
+            const rawText = await response.text();
+            if (rawText) {
+              try {
+                const errJson = JSON.parse(rawText);
+                if (typeof errJson?.detail === "string" && errJson.detail.trim()) {
+                  errorDetail = errJson.detail.trim();
+                } else {
+                  errorDetail = rawText;
+                }
+              } catch {
+                errorDetail = rawText;
+              }
+            }
           } catch {
-            const errText = await response.text();
-            if (errText) errorDetail = errText;
+            // Keep default HTTP status text
           }
 
           setMessages((prev) =>
@@ -243,8 +260,11 @@ export function AskPanel({
 
             if (eventName === "tool_start") {
               const toolName = (parsed.tool as string) || "tool";
+              const toolId =
+                (parsed.id as string) ||
+                `${toolName}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
               const newTool: ToolCallItem = {
-                id: `${toolName}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+                id: toolId,
                 name: toolName,
                 input: parsed.input as Record<string, unknown> | undefined,
                 status: "running",
@@ -259,20 +279,37 @@ export function AskPanel({
                 })
               );
             } else if (eventName === "tool_end") {
+              const toolId = parsed.id as string | undefined;
               const toolName = (parsed.tool as string) || "tool";
               setMessages((prev) =>
                 prev.map((msg) => {
                   if (msg.id !== assistantMsgId) return msg;
                   const tools = [...(msg.toolCalls || [])];
-                  // Update the latest tool call matching this name that is still running
-                  for (let i = tools.length - 1; i >= 0; i--) {
-                    if (tools[i].name === toolName && tools[i].status === "running") {
-                      tools[i] = {
-                        ...tools[i],
-                        output: parsed.output as string | undefined,
-                        status: "completed",
-                      };
-                      break;
+                  let matched = false;
+                  if (toolId) {
+                    for (let i = 0; i < tools.length; i++) {
+                      if (tools[i].id === toolId && tools[i].status === "running") {
+                        tools[i] = {
+                          ...tools[i],
+                          output: parsed.output as string | undefined,
+                          status: "completed",
+                        };
+                        matched = true;
+                        break;
+                      }
+                    }
+                  }
+                  if (!matched) {
+                    // Fallback to latest running tool with matching name
+                    for (let i = tools.length - 1; i >= 0; i--) {
+                      if (tools[i].name === toolName && tools[i].status === "running") {
+                        tools[i] = {
+                          ...tools[i],
+                          output: parsed.output as string | undefined,
+                          status: "completed",
+                        };
+                        break;
+                      }
                     }
                   }
                   return { ...msg, toolCalls: tools };

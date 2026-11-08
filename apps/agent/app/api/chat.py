@@ -60,6 +60,7 @@ async def stream_chat_response(
         raise HTTPException(status_code=400, detail="message is required.")
 
     async def events() -> AsyncIterator[str]:
+        """Stream agent execution events as server-sent events."""
         config = {
             "configurable": {
                 "supabase_client": supabase_client,
@@ -80,7 +81,9 @@ async def stream_chat_response(
                 if kind == "on_tool_start":
                     raw_tool = event.get("name") or "tool"
                     display_tool = "get_file_neighbors" if raw_tool == "repo_browser.open_file" else raw_tool
+                    run_id = str(event.get("run_id") or "")
                     tool_data = {
+                        "id": run_id,
                         "analysis_id": analysis_id,
                         "tool": display_tool,
                         "input": event.get("data", {}).get("input"),
@@ -90,6 +93,7 @@ async def stream_chat_response(
                 elif kind == "on_tool_end":
                     raw_tool = event.get("name") or "tool"
                     display_tool = "get_file_neighbors" if raw_tool == "repo_browser.open_file" else raw_tool
+                    run_id = str(event.get("run_id") or "")
                     tool_output = event.get("data", {}).get("output")
                     output_text = (
                         tool_output.content
@@ -97,6 +101,7 @@ async def stream_chat_response(
                         else str(tool_output)
                     )
                     tool_data = {
+                        "id": run_id,
                         "analysis_id": analysis_id,
                         "tool": display_tool,
                         "output": output_text,

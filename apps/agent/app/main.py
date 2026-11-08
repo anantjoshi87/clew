@@ -71,6 +71,7 @@ async def explain(
     sb_client = get_supabase_client(user)
 
     async def event_generator() -> AsyncIterator[str]:
+        """Generate SSE events from the explanation stream."""
         if payload.type == "folder":
             folder_path = payload.folder_path or payload.file_path or "(root)"
             stream = explain_folder_stream(

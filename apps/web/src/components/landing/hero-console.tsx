@@ -15,6 +15,7 @@
 import React, { useState, useTransition } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { submitRepositoryAction } from "@/server/actions";
 
 const QUICK_FILL_REPOS = [
@@ -68,11 +69,18 @@ export function HeroConsole() {
 
     // Signed in: execute server action
     startTransition(async () => {
-      const formData = new FormData();
-      formData.set("repoUrl", cleanRepo);
-      const res = await submitRepositoryAction(null, formData);
-      if (res?.error) {
-        setError(res.error);
+      try {
+        const formData = new FormData();
+        formData.set("repoUrl", cleanRepo);
+        const res = await submitRepositoryAction(null, formData);
+        if (res?.error) {
+          setError(res.error);
+        }
+      } catch (err) {
+        if (isRedirectError(err)) {
+          throw err;
+        }
+        setError("Failed to submit repository. Please try again.");
       }
     });
   };

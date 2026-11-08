@@ -28,7 +28,7 @@ export default async function WorkspacePage({ searchParams }: WorkspacePageProps
   }
 
   const sp = await searchParams;
-  const initialRepo = sp.repo ? decodeURIComponent(sp.repo).trim() : "";
+  const initialRepo = sp.repo ? sp.repo.trim() : "";
 
   const token = await getToken({ template: "supabase" });
   const supabase = await createClient(token);

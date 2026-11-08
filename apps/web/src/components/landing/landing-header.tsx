@@ -109,7 +109,7 @@ export function LandingHeader({ initialIsSignedIn }: LandingHeaderProps = {}) {
             </div>
           ) : (
             <Link
-              href="/sign-in"
+              href="/sign-in?redirect_url=/workspace"
               className="rounded border border-border bg-card px-3 py-1.5 font-mono text-xs font-medium text-foreground transition-colors hover:border-foreground"
             >
               Sign in

@@ -11,6 +11,10 @@ import { verifyAnalysisCredential } from "@/server/agent-auth";
 import { transitiveWalk, TraversalDirection } from "@/lib/graph/traversal";
 import { ParsedEdge, ParsedFile } from "../../../../../parser/types";
 
+function isString(val: unknown): val is string {
+  return typeof val === "string";
+}
+
 export async function POST(req: Request) {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {
@@ -43,7 +47,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const action = body.action as string;
+  if (!isString(body.action)) {
+    return new Response(
+      JSON.stringify({ detail: "Bad Request: action is required and must be a string." }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    );
+  }
+  const action = body.action.trim();
   if (!action) {
     return new Response(
       JSON.stringify({ detail: "Bad Request: action is required." }),
@@ -69,25 +79,57 @@ export async function POST(req: Request) {
   try {
     switch (action) {
       case "summary": {
-        const [analysisRes, filesRes, rolesRes, unresolvedRes] = await Promise.all([
+        const fetchFiles = async () => {
+          const pageSize = 1000;
+          let start = 0;
+          const all: Array<{ id: string; lines: number | null; fan_in: number | null; fan_out: number | null }> = [];
+          while (true) {
+            const res = await supabase
+              .from("files")
+              .select("id, lines, fan_in, fan_out")
+              .eq("analysis_id", analysisId)
+              .range(start, start + pageSize - 1);
+            if (res.error) throw res.error;
+            const batch = res.data || [];
+            all.push(...batch);
+            if (batch.length < pageSize) break;
+            start += pageSize;
+          }
+          return all;
+        };
+
+        const fetchRoles = async () => {
+          const pageSize = 1000;
+          let start = 0;
+          const all: Array<{ role: string | null }> = [];
+          while (true) {
+            const res = await supabase
+              .from("file_roles")
+              .select("role")
+              .eq("analysis_id", analysisId)
+              .range(start, start + pageSize - 1);
+            if (res.error) throw res.error;
+            const batch = res.data || [];
+            all.push(...batch);
+            if (batch.length < pageSize) break;
+            start += pageSize;
+          }
+          return all;
+        };
+
+        const [analysisRes, unresolvedRes, files, rolesData] = await Promise.all([
           supabase
             .from("analyses")
             .select("id, status, commit_sha, summary, stats, projects(name, repo_url)")
             .eq("id", analysisId)
             .maybeSingle(),
           supabase
-            .from("files")
-            .select("id, lines, fan_in, fan_out")
-            .eq("analysis_id", analysisId),
-          supabase
-            .from("file_roles")
-            .select("role")
-            .eq("analysis_id", analysisId),
-          supabase
             .from("edges")
             .select("id", { count: "exact" })
             .eq("analysis_id", analysisId)
             .eq("is_resolved", false),
+          fetchFiles(),
+          fetchRoles(),
         ]);
 
         if (analysisRes.error || !analysisRes.data) {
@@ -99,11 +141,10 @@ export async function POST(req: Request) {
 
         const analysis = analysisRes.data;
         const project = analysis.projects as { name?: string; repo_url?: string } | null;
-        const files = filesRes.data || [];
         const totalLines = files.reduce((acc, f) => acc + (f.lines || 0), 0);
 
         const roleCounts: Record<string, number> = {};
-        for (const r of rolesRes.data || []) {
+        for (const r of rolesData) {
           if (r.role) {
             roleCounts[r.role] = (roleCounts[r.role] || 0) + 1;
           }
@@ -127,7 +168,13 @@ export async function POST(req: Request) {
       }
 
       case "search": {
-        const query = (body.query as string || "").trim().replace(/^\//, "");
+        if (!isString(body.query)) {
+          return new Response(
+            JSON.stringify({ detail: "query parameter required and must be a string." }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const query = body.query.trim().replace(/^\//, "");
         if (!query) {
           return new Response(
             JSON.stringify({ detail: "query parameter required." }),
@@ -151,7 +198,13 @@ export async function POST(req: Request) {
       }
 
       case "roles": {
-        const role = (body.role as string || "").trim().toLowerCase();
+        if (!isString(body.role)) {
+          return new Response(
+            JSON.stringify({ detail: "role parameter required and must be a string." }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const role = body.role.trim().toLowerCase();
         if (!role) {
           return new Response(
             JSON.stringify({ detail: "role parameter required." }),
@@ -166,7 +219,7 @@ export async function POST(req: Request) {
           .eq("role", role);
 
         if (roleErr) throw roleErr;
-        const fileIds = (roleRows || []).map((r) => r.file_id).filter(Boolean);
+        const fileIds = (roleRows || []).map((r) => r.file_id).filter(isString);
 
         if (fileIds.length === 0) {
           return new Response(JSON.stringify({ role, files: [] }), {
@@ -190,7 +243,13 @@ export async function POST(req: Request) {
       }
 
       case "neighbors": {
-        const filePath = (body.filePath as string || "").trim().replace(/^\//, "");
+        if (!isString(body.filePath)) {
+          return new Response(
+            JSON.stringify({ detail: "filePath parameter required and must be a string." }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const filePath = body.filePath.trim().replace(/^\//, "");
         if (!filePath) {
           return new Response(
             JSON.stringify({ detail: "filePath parameter required." }),
@@ -228,8 +287,8 @@ export async function POST(req: Request) {
             .eq("is_resolved", true),
         ]);
 
-        const outIds = (outRes.data || []).map((e) => e.target_file_id).filter(Boolean) as string[];
-        const inIds = (inRes.data || []).map((e) => e.source_file_id).filter(Boolean) as string[];
+        const outIds = (outRes.data || []).map((e) => e.target_file_id).filter(isString);
+        const inIds = (inRes.data || []).map((e) => e.source_file_id).filter(isString);
 
         const [depFiles, incomingFiles] = await Promise.all([
           outIds.length > 0
@@ -254,25 +313,81 @@ export async function POST(req: Request) {
       }
 
       case "walk": {
-        const filePath = (body.filePath as string || "").trim().replace(/^\//, "");
-        const direction = (body.direction as TraversalDirection) || "dependencies";
-        const maxDepth = typeof body.maxDepth === "number" ? Math.min(Math.max(body.maxDepth, 1), 5) : 2;
+        if (!isString(body.filePath)) {
+          return new Response(
+            JSON.stringify({ detail: "filePath parameter required and must be a string." }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const filePath = body.filePath.trim().replace(/^\//, "");
+        if (!filePath) {
+          return new Response(
+            JSON.stringify({ detail: "filePath parameter required." }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
 
-        if (direction !== "dependencies" && direction !== "dependents") {
+        if (body.direction !== undefined && !isString(body.direction)) {
+          return new Response(
+            JSON.stringify({ detail: "direction must be a string." }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
+
+        const directionCandidate = isString(body.direction) ? body.direction : "dependencies";
+        if (directionCandidate !== "dependencies" && directionCandidate !== "dependents") {
           return new Response(
             JSON.stringify({ detail: "direction must be 'dependencies' or 'dependents'." }),
             { status: 400, headers: { "Content-Type": "application/json" } }
           );
         }
+        const direction: TraversalDirection = directionCandidate;
+        const maxDepth = typeof body.maxDepth === "number" ? Math.min(Math.max(body.maxDepth, 1), 5) : 2;
 
-        // Fetch all files and resolved edges to pass to transitiveWalk
-        const [filesRes, edgesRes] = await Promise.all([
-          supabase.from("files").select("id, path, lines, fan_in, fan_out").eq("analysis_id", analysisId).limit(10000),
-          supabase.from("edges").select("source_file_id, target_file_id, is_resolved").eq("analysis_id", analysisId).eq("is_resolved", true).limit(10000),
+        // Fetch all files and resolved edges with pagination to pass to transitiveWalk
+        const fetchWalkFiles = async () => {
+          const pageSize = 1000;
+          let start = 0;
+          const all: Array<{ id: string; path: string; lines: number | null; fan_in: number | null; fan_out: number | null }> = [];
+          while (true) {
+            const res = await supabase
+              .from("files")
+              .select("id, path, lines, fan_in, fan_out")
+              .eq("analysis_id", analysisId)
+              .range(start, start + pageSize - 1);
+            if (res.error) throw res.error;
+            const batch = res.data || [];
+            all.push(...batch);
+            if (batch.length < pageSize) break;
+            start += pageSize;
+          }
+          return all;
+        };
+
+        const fetchEdges = async () => {
+          const pageSize = 1000;
+          let start = 0;
+          const all: Array<{ source_file_id: string; target_file_id: string; is_resolved: boolean }> = [];
+          while (true) {
+            const res = await supabase
+              .from("edges")
+              .select("source_file_id, target_file_id, is_resolved")
+              .eq("analysis_id", analysisId)
+              .eq("is_resolved", true)
+              .range(start, start + pageSize - 1);
+            if (res.error) throw res.error;
+            const batch = res.data || [];
+            all.push(...batch);
+            if (batch.length < pageSize) break;
+            start += pageSize;
+          }
+          return all;
+        };
+
+        const [filesData, edgesData] = await Promise.all([
+          fetchWalkFiles(),
+          fetchEdges(),
         ]);
-
-        const filesData = filesRes.data || [];
-        const edgesData = edgesRes.data || [];
 
         const idToPath = new Map<string, string>();
         const parsedFiles: ParsedFile[] = filesData.map((f) => {
@@ -328,7 +443,7 @@ export async function POST(req: Request) {
 
         if (routeErr) throw routeErr;
 
-        const fileIds = Array.from(new Set((routes || []).map((r) => r.file_id).filter(Boolean)));
+        const fileIds = Array.from(new Set((routes || []).map((r) => r.file_id).filter(isString)));
         const { data: files } = fileIds.length > 0
           ? await supabase.from("files").select("id, path").in("id", fileIds)
           : { data: [] };

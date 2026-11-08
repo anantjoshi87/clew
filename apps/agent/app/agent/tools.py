@@ -133,31 +133,55 @@ def get_analysis_summary(config: RunnableConfig) -> str:
     )
     project = project_resp.data[0] if project_resp.data else None
 
-    # 3. File counts and lines
-    files_resp = (
-        client.table("files")
-        .select("id, lines, fan_in, fan_out")
-        .eq("analysis_id", analysis_id)
-        .limit(10000)
-        .execute()
-    )
-    files = files_resp.data or []
-    total_files = len(files)
-    total_lines = sum(f.get("lines") or 0 for f in files)
+    # 3. File counts and lines (paginated for completeness)
+    page_size = 1000
+    start = 0
+    total_files = 0
+    total_lines = 0
+    exact_count_set = False
 
-    # 4. Role breakdown
-    roles_resp = (
-        client.table("file_roles")
-        .select("role")
-        .eq("analysis_id", analysis_id)
-        .limit(10000)
-        .execute()
-    )
+    while True:
+        query = (
+            client.table("files").select("lines", count="exact")
+            if not exact_count_set
+            else client.table("files").select("lines")
+        )
+        files_resp = (
+            query
+            .eq("analysis_id", analysis_id)
+            .range(start, start + page_size - 1)
+            .execute()
+        )
+        if not exact_count_set and files_resp.count is not None:
+            total_files = files_resp.count
+            exact_count_set = True
+        batch = files_resp.data or []
+        if not exact_count_set:
+            total_files += len(batch)
+        total_lines += sum(f.get("lines") or 0 for f in batch)
+        if len(batch) < page_size:
+            break
+        start += page_size
+
+    # 4. Role breakdown (paginated for completeness)
     role_counts: dict[str, int] = {}
-    for r in roles_resp.data or []:
-        role = r.get("role")
-        if role:
-            role_counts[role] = role_counts.get(role, 0) + 1
+    start = 0
+    while True:
+        roles_resp = (
+            client.table("file_roles")
+            .select("role")
+            .eq("analysis_id", analysis_id)
+            .range(start, start + page_size - 1)
+            .execute()
+        )
+        batch = roles_resp.data or []
+        for r in batch:
+            role = r.get("role")
+            if role:
+                role_counts[role] = role_counts.get(role, 0) + 1
+        if len(batch) < page_size:
+            break
+        start += page_size
 
     # 5. Unresolved imports count
     unresolved_resp = (
@@ -372,16 +396,24 @@ def walk_dependencies(
     start_id = file_row["id"]
     start_path = file_row["path"]
 
-    # Load all resolved edges for this analysis up to 10,000
-    edges_resp = (
-        client.table("edges")
-        .select("source_file_id, target_file_id")
-        .eq("analysis_id", analysis_id)
-        .eq("is_resolved", True)
-        .limit(10000)
-        .execute()
-    )
-    all_edges = edges_resp.data or []
+    # Load all resolved edges for this analysis with pagination
+    all_edges: list[dict[str, Any]] = []
+    page_size = 1000
+    start = 0
+    while True:
+        edges_resp = (
+            client.table("edges")
+            .select("source_file_id, target_file_id")
+            .eq("analysis_id", analysis_id)
+            .eq("is_resolved", True)
+            .range(start, start + page_size - 1)
+            .execute()
+        )
+        batch = edges_resp.data or []
+        all_edges.extend(batch)
+        if len(batch) < page_size:
+            break
+        start += page_size
 
     # Build adjacency matching transitiveWalk:
     # inward (dependents / blast radius): who imports target? Follow target -> source
@@ -417,15 +449,18 @@ def walk_dependencies(
     all_target_ids = [fid for ids in results_by_depth.values() for fid in ids]
     id_to_path: dict[str, str] = {}
     if all_target_ids:
-        # Fetch file paths in batches if needed
-        files_resp = (
-            client.table("files")
-            .select("id, path")
-            .in_("id", all_target_ids[:500])
-            .execute()
-        )
-        for f in files_resp.data or []:
-            id_to_path[f["id"]] = f["path"]
+        # Fetch file paths in batches of at most 500
+        batch_size = 500
+        for i in range(0, len(all_target_ids), batch_size):
+            chunk = all_target_ids[i : i + batch_size]
+            files_resp = (
+                client.table("files")
+                .select("id, path")
+                .in_("id", chunk)
+                .execute()
+            )
+            for f in files_resp.data or []:
+                id_to_path[f["id"]] = f["path"]
 
     label = "Blast radius" if is_inward else "Dependency chain"
     arrow = "←" if is_inward else "→"

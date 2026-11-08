@@ -14,7 +14,7 @@
 
 "use client";
 
-import React, { useMemo, useState, useEffect, useCallback, useSyncExternalStore } from "react";
+import React, { useMemo, useState, useEffect, useCallback, useSyncExternalStore, useRef } from "react";
 import { useRouter } from "next/navigation";
 import type { ParsedFile, ParsedEdge, CoverageSummary, ParsedRoute } from "../../../parser/types";
 import type { FoldedNode } from "@/lib/graph/types";
@@ -297,6 +297,7 @@ export function RightPane({
   );
 
   const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
+  const dragWidthRef = useRef<number | null>(null);
   const paneWidth = draggedWidth ?? storedWidth;
   const [isDragging, setIsDragging] = useState(false);
 
@@ -311,21 +312,23 @@ export function RightPane({
 
     const handleMouseMove = (e: MouseEvent) => {
       const newWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - e.clientX));
+      dragWidthRef.current = newWidth;
       setDraggedWidth(newWidth);
     };
 
     const handleMouseUp = () => {
       setIsDragging(false);
-      setDraggedWidth((current) => {
-        const finalWidth = current ?? DEFAULT_WIDTH;
+      const finalWidth = dragWidthRef.current;
+      dragWidthRef.current = null;
+      if (finalWidth !== null) {
         try {
           localStorage.setItem(STORAGE_KEY, String(finalWidth));
           window.dispatchEvent(new Event("storage"));
         } catch {
           // Ignore storage access errors
         }
-        return null;
-      });
+      }
+      setDraggedWidth(null);
     };
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -1047,8 +1050,7 @@ export function RightPane({
         </div>
       </div>
 
-      {paneMode === "overview" ? (
-        <>
+      <div className={`flex flex-col flex-1 min-h-0 ${paneMode === "overview" ? "" : "hidden"}`}>
           {/* Sub-header with Structure & Explanation tabs for Overview mode */}
           <div className="flex h-8 shrink-0 items-center border-b border-[var(--border-subtle)] bg-zinc-50/50 dark:bg-zinc-900/30 px-2.5">
             <div className="flex items-center gap-1 h-full">
@@ -1745,7 +1747,7 @@ export function RightPane({
                     <DeleteRepoButton
                       projectId={projectId}
                       projectName={repoName}
-                      onDeleted={() => router.push("/")}
+                      onDeleted={() => router.push("/workspace")}
                     />
                   </div>
                 )}
@@ -1754,18 +1756,19 @@ export function RightPane({
           </>
         )}
       </div>
-        </>
-      ) : (
+      </div>
+
+      <div className={`flex flex-col flex-1 min-h-0 ${paneMode === "ask" ? "" : "hidden"}`}>
         <AskPanel
           analysisId={analysisId}
           repoName={repoName}
           selectedFile={selectedFile}
           selectedFolder={selectedFolderNode}
           files={files}
-          onSelectFile={onSelectFile}
+          onSelectFile={handleSelectFilePath}
           onClearSelection={onDeselect}
         />
-      )}
+      </div>
     </aside>
   );
 }

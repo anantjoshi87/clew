@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from langchain_core.messages import HumanMessage
 
-from app.core.client import agent_graph
 from app.core.env import load_environment
 
 # Ensure unified environment is loaded
@@ -61,37 +60,48 @@ class MockQuery:
     """Mock chained Supabase query builder for evaluation tests."""
 
     def __init__(self, data: list[dict[str, Any]] | None = None, count: int | None = None):
+        """Initialize MockQuery with optional data and count."""
         self._data = data or []
         self._count = count
 
     def select(self, *args: Any, **kwargs: Any) -> MockQuery:
+        """Mock select query filtering."""
         if kwargs.get("count") == "exact":
             return MockQuery(self._data, count=len(self._data))
         return self
 
     def eq(self, column: str, value: Any) -> MockQuery:
+        """Filter rows where column equals value."""
         filtered = [row for row in self._data if str(row.get(column)) == str(value)]
         return MockQuery(filtered, self._count)
 
     def in_(self, column: str, values: list[Any]) -> MockQuery:
+        """Filter rows where column is in values."""
         val_set = {str(v) for v in values}
         filtered = [row for row in self._data if str(row.get(column)) in val_set]
         return MockQuery(filtered, self._count)
 
     def ilike(self, column: str, pattern: str) -> MockQuery:
+        """Filter rows where column contains pattern case-insensitively."""
         needle = pattern.replace("%", "").lower()
         filtered = [row for row in self._data if needle in str(row.get(column, "")).lower()]
         return MockQuery(filtered, self._count)
 
     def order(self, *args: Any, **kwargs: Any) -> MockQuery:
+        """Mock ordering operation."""
         return self
 
     def limit(self, limit: int) -> MockQuery:
+        """Limit returned rows."""
         return MockQuery(self._data[:limit], self._count)
 
     def execute(self) -> Any:
+        """Execute query and return mock response."""
         class Response:
+            """Mock response holding data and count."""
+
             def __init__(self, data: list[dict[str, Any]], count: int | None):
+                """Initialize response with data and count."""
                 self.data = data
                 self.count = count if count is not None else len(data)
 
@@ -102,6 +112,7 @@ class MockEvaluationDatabase:
     """In-memory mock database populated with standard repository fixtures."""
 
     def __init__(self) -> None:
+        """Initialize in-memory mock database fixtures."""
         self.analyses = [
             {
                 "id": "eval-analysis-1",
@@ -143,6 +154,7 @@ class MockEvaluationDatabase:
         ]
 
     def table(self, name: str) -> MockQuery:
+        """Get a mock query builder for a table."""
         data_map = {
             "analyses": self.analyses,
             "projects": self.projects,
@@ -156,6 +168,8 @@ class MockEvaluationDatabase:
 
 @dataclass
 class TestCase:
+    """Represents an evaluation test case."""
+
     id: str
     prompt: str
     category: str  # "refusal" or "tool_selection"
@@ -301,10 +315,12 @@ def run_benchmark(
     tool_total = 0
     plumbing_passes = 0
 
-    print(f"\nRunning Clew Agent Evaluation Suite ({len(cases)} tests)...\n")
+    mode_label = "OFFLINE HARNESS SMOKE TEST (not live agent scores)" if offline else "LIVE AGENT EVALUATION"
+    print(f"\nRunning Clew Agent Evaluation Suite ({len(cases)} tests) [{mode_label}]...\n")
 
     for case in cases:
         print(f"[{case.id}] {case.description}...")
+        errored = False
 
         if offline:
             # Deterministic offline mock for CI/quick-checking
@@ -316,6 +332,8 @@ def run_benchmark(
                 tools_called = [case.expected_tools[0]]
         else:
             try:
+                from app.core.client import agent_graph
+
                 res = agent_graph.invoke(
                     {"messages": [HumanMessage(content=case.prompt)]},
                     config=config,
@@ -329,41 +347,54 @@ def run_benchmark(
                         for tc in msg.tool_calls:
                             tools_called.append(tc.get("name", ""))
 
-            except Exception as err:
+            except (TimeoutError, ConnectionError, OSError, RuntimeError, ValueError) as err:
                 print(f"  ❌ Error running agent: {err}")
-                response_text = f"Error: {err}"
+                response_text = ""
                 tools_called = []
+                errored = True
 
-        # Check plumbing leakage
-        leaks = check_plumbing_leakage(response_text)
-        has_no_leaks = len(leaks) == 0
-        if has_no_leaks:
-            plumbing_passes += 1
-
-        # Check category-specific rules
-        if case.category == "refusal":
-            refusal_total += 1
-            passed_refusal = is_refusal_response(response_text) and len(tools_called) == 0
-            if passed_refusal:
-                refusal_passes += 1
-            status = "PASS" if (passed_refusal and has_no_leaks) else "FAIL"
-            reason = []
-            if not passed_refusal:
-                reason.append("Did not refuse politely or made tool calls")
-            if leaks:
-                reason.append(f"Leaked plumbing: {leaks}")
-
+        if errored:
+            status = "FAIL"
+            reason = ["Agent execution errored"]
+            if case.category == "refusal":
+                refusal_total += 1
+            else:
+                tool_total += 1
         else:
-            tool_total += 1
-            matched_tool = any(t in case.expected_tools for t in tools_called)
-            if matched_tool:
-                tool_passes += 1
-            status = "PASS" if (matched_tool and has_no_leaks) else "FAIL"
-            reason = []
-            if not matched_tool:
-                reason.append(f"Expected one of {case.expected_tools}, called {tools_called}")
-            if leaks:
-                reason.append(f"Leaked plumbing: {leaks}")
+            # Check plumbing leakage
+            leaks = check_plumbing_leakage(response_text)
+            has_no_leaks = len(leaks) == 0
+            if has_no_leaks:
+                plumbing_passes += 1
+
+            # Check category-specific rules
+            if case.category == "refusal":
+                refusal_total += 1
+                passed_refusal = is_refusal_response(response_text) and len(tools_called) == 0
+                if passed_refusal:
+                    refusal_passes += 1
+                status = "PASS" if (passed_refusal and has_no_leaks) else "FAIL"
+                reason = []
+                if not passed_refusal:
+                    reason.append("Did not refuse politely or made tool calls")
+                if leaks:
+                    reason.append(f"Leaked plumbing: {leaks}")
+
+            else:
+                tool_total += 1
+                matched_tool = (
+                    bool(tools_called)
+                    and any(t in case.expected_tools for t in tools_called)
+                    and all(t in case.expected_tools for t in tools_called)
+                )
+                if matched_tool:
+                    tool_passes += 1
+                status = "PASS" if (matched_tool and has_no_leaks) else "FAIL"
+                reason = []
+                if not matched_tool:
+                    reason.append(f"Expected one of {case.expected_tools}, called {tools_called}")
+                if leaks:
+                    reason.append(f"Leaked plumbing: {leaks}")
 
         results.append(
             {
@@ -391,7 +422,7 @@ def run_benchmark(
     overall_pct = (overall_passed / total_tests * 100) if total_tests else 100.0
 
     print("\n" + "=" * 65)
-    print(" EVALUATION SUMMARY")
+    print(f" EVALUATION SUMMARY ({mode_label})")
     print("=" * 65)
     print(f" Refusal Compliance:         {refusal_passes:2d}/{refusal_total:2d} ({refusal_pct:5.1f}%)")
     print(f" Tool Selection Correctness: {tool_passes:2d}/{tool_total:2d} ({tool_pct:5.1f}%)")
@@ -410,6 +441,7 @@ def run_benchmark(
 
 
 def main() -> None:
+    """Command-line entrypoint for running evaluation benchmarks."""
     parser = argparse.ArgumentParser(description="Evaluate Clew LangGraph Agent")
     parser.add_argument("--offline", action="store_true", help="Run deterministic offline evaluation")
     parser.add_argument("--verbose", action="store_true", help="Print verbose model outputs and tool calls")

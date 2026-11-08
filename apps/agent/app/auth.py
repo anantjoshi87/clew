@@ -21,10 +21,40 @@ load_dotenv(Path(__file__).resolve().parents[2] / "web" / ".env.local", override
 
 @dataclass
 class AuthenticatedUser:
+    """Represents an authenticated user context with tokens and organization information."""
+
     token: str
     org_id: str
     user_id: str | None = None
     analysis_id: str | None = None
+
+
+def _verify_analysis_credential(clean_token: str, supabase_jwt_secret: str) -> dict:
+    """Verify signed analysis credential token restricted strictly to HS256."""
+    candidates: list[str | bytes] = [supabase_jwt_secret]
+    try:
+        decoded_bytes = base64.b64decode(supabase_jwt_secret)
+        if len(decoded_bytes) in (32, 64):
+            candidates.append(decoded_bytes)
+    except Exception:
+        pass
+
+    last_error: Exception | None = None
+    for secret_candidate in candidates:
+        try:
+            return jwt.decode(
+                clean_token,
+                secret_candidate,
+                algorithms=["HS256"],
+                options={"verify_signature": True, "verify_exp": True, "verify_aud": False},
+            )
+        except jwt.PyJWTError as err:
+            last_error = err
+
+    raise HTTPException(
+        status_code=401,
+        detail=f"Invalid analysis credential: {last_error}",
+    )
 
 
 def _decode_and_verify_token(clean_token: str, supabase_jwt_secret: str) -> dict:
@@ -148,16 +178,20 @@ def verify_session(
     # Check for dedicated signed analysis credential header
     if x_analysis_credential and isinstance(x_analysis_credential, str):
         try:
-            cred_payload = _decode_and_verify_token(x_analysis_credential.strip(), supabase_jwt_secret)
+            cred_payload = _verify_analysis_credential(x_analysis_credential.strip(), supabase_jwt_secret)
             cred_analysis_id = cred_payload.get("analysis_id")
             cred_org_id = cred_payload.get("org_id")
-            if cred_org_id and str(cred_org_id) != str(org_id):
+            if not cred_analysis_id or not cred_org_id:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Invalid analysis credential: missing required claims.",
+                )
+            if str(cred_org_id) != str(org_id):
                 raise HTTPException(
                     status_code=403,
                     detail="Organization mismatch between session token and analysis credential.",
                 )
-            if cred_analysis_id:
-                analysis_id = str(cred_analysis_id)
+            analysis_id = str(cred_analysis_id)
             if cred_payload.get("user_token"):
                 supabase_token = str(cred_payload["user_token"])
         except HTTPException:
