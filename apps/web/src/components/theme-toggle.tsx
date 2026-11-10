@@ -31,7 +31,7 @@ export function ThemeToggle() {
     <button
       id="theme-toggle"
       onClick={() => setTheme(next[theme])}
-      className="flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
+      className="flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
       title={labels[theme]}
       aria-label={labels[theme]}
     >

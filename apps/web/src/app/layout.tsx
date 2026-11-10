@@ -19,12 +19,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      // suppressHydrationWarning: the theme provider applies dark/light
-      // on the client before React hydrates, which can mismatch the server
-      // render. This is intentional — the alternative is a flash.
+      // suppressHydrationWarning: the inline script applies dark/light
+      // before React hydrates, matching stored preference without a flash.
       suppressHydrationWarning
       className={cn("h-full antialiased", geist.variable, geistMono.variable)}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var s=localStorage.getItem("clew-theme");var m=window.matchMedia("(prefers-color-scheme: dark)").matches;if(s==="dark"||(!s&&m)){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body className="h-full bg-background text-foreground">
         <ClerkProvider
           appearance={clerkAppearance}

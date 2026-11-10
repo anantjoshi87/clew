@@ -11,9 +11,13 @@
 
 import React, { useState, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { UserButton } from "@clerk/nextjs";
+import { ChevronLeft } from "lucide-react";
 import type { ParseResult, ParsedFile } from "../../../parser/types";
 import { getFileCategories } from "@/lib/categories";
 import { computeFoldedNodes } from "@/lib/graph/folding";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 import { LeftRail } from "./left-rail";
 import { RightPane } from "./right-pane";
 import { GraphCanvas } from "./graph-canvas";
@@ -107,6 +111,14 @@ export function CanvasShell({
             Clew
           </Link>
           <span className="text-border">/</span>
+          <Link
+            href="/workspace"
+            className="flex items-center justify-center rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            title="Back to workspace"
+            aria-label="Back to workspace"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </Link>
           <span className="font-mono text-xs text-foreground font-medium">
             {repoName}
           </span>
@@ -123,18 +135,30 @@ export function CanvasShell({
           )}
         </div>
 
-        <div className="flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
-          <span>
-            <strong className="text-foreground">{data.files.length}</strong> files
-          </span>
-          <span className="text-border">·</span>
-          <span>
-            <strong className="text-foreground">{data.edges.length}</strong> edges
-          </span>
-          <span className="text-border">·</span>
-          <span>
-            <strong className="text-foreground">{data.coverage.resolved}</strong> resolved
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
+            <span>
+              <strong className="text-foreground">{data.files.length}</strong> files
+            </span>
+            <span className="text-border">·</span>
+            <span>
+              <strong className="text-foreground">{data.edges.length}</strong> edges
+            </span>
+            <span className="text-border">·</span>
+            <span>
+              <strong className="text-foreground">{data.coverage.resolved}</strong> resolved
+            </span>
+          </div>
+          <ThemeToggle />
+          <UserButton
+            userProfileProps={{ appearance: clerkAppearance }}
+            appearance={{
+              ...clerkAppearance,
+              elements: {
+                avatarBox: "h-6 w-6",
+              },
+            }}
+          />
         </div>
       </header>
 

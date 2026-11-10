@@ -41,7 +41,7 @@ app.add_middleware(
     allow_origins=["http://localhost:3000"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Analysis-Credential"],
 )
 
 
@@ -71,6 +71,7 @@ async def explain(
     sb_client = get_supabase_client(user)
 
     async def event_generator() -> AsyncIterator[str]:
+        """Generate SSE events from the explanation stream."""
         if payload.type == "folder":
             folder_path = payload.folder_path or payload.file_path or "(root)"
             stream = explain_folder_stream(

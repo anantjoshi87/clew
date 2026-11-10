@@ -89,6 +89,7 @@ class InventedPathResult:
     explanation_id: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
+        """Convert the result dataclass to a dictionary."""
         return asdict(self)
 
 

@@ -3,11 +3,13 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useSession } from "@clerk/nextjs";
-import { Check, AlertCircle, ArrowLeft } from "lucide-react";
+import { useSession, UserButton } from "@clerk/nextjs";
+import { Check, AlertCircle, ChevronLeft, ArrowLeft } from "lucide-react";
 import { Analysis, AnalysisStatus, PipelineStage } from "@/lib/types";
 import { useSupabaseClient } from "@/lib/supabase/client";
 import { DeleteRepoButton } from "@/components/dashboard/delete-repo-button";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { clerkAppearance } from "@/lib/clerk-appearance";
 
 interface AnalysisProgressViewProps {
   initialAnalysis: Analysis;
@@ -242,12 +244,19 @@ export function AnalysisProgressView({
         <div className="flex items-center gap-2">
           <Link
             href="/"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors font-mono"
+            className="font-semibold text-xs tracking-tight text-foreground hover:text-sky-500 transition-colors"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Dashboard</span>
+            Clew
           </Link>
           <span className="text-border">/</span>
+          <Link
+            href="/workspace"
+            className="flex items-center justify-center rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            title="Back to workspace"
+            aria-label="Back to workspace"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </Link>
           <span className="font-mono text-xs font-semibold text-foreground">
             {repoName}
           </span>
@@ -258,9 +267,21 @@ export function AnalysisProgressView({
           )}
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
-          <span className="inline-block h-2 w-2 rounded-full bg-sky-500 animate-pulse" />
-          <span className="uppercase tracking-wider">{status}</span>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+            <span className="inline-block h-2 w-2 rounded-full bg-sky-500 animate-pulse" />
+            <span className="uppercase tracking-wider">{status}</span>
+          </div>
+          <ThemeToggle />
+          <UserButton
+            userProfileProps={{ appearance: clerkAppearance }}
+            appearance={{
+              ...clerkAppearance,
+              elements: {
+                avatarBox: "h-6 w-6",
+              },
+            }}
+          />
         </div>
       </header>
 
@@ -376,16 +397,16 @@ export function AnalysisProgressView({
               </p>
               <div className="pt-2 flex items-center justify-between">
                 <Link
-                  href="/"
+                  href="/workspace"
                   className="inline-flex items-center gap-1.5 text-xs text-sky-600 hover:text-sky-500 dark:text-sky-400 underline underline-offset-2"
                 >
                   <ArrowLeft className="h-3 w-3" />
-                  <span>Return to dashboard</span>
+                  <span>Return to workspace</span>
                 </Link>
                 <DeleteRepoButton
                   projectId={initialAnalysis.project_id}
                   projectName={repoName}
-                  onDeleted={() => router.push("/")}
+                  onDeleted={() => router.push("/workspace")}
                 />
               </div>
             </div>

@@ -33,6 +33,8 @@ DATA_PATH = Path(__file__).resolve().parent / "data" / "role_ground_truth.json"
 
 @dataclass
 class RoleEvaluationItem:
+    """Evaluation item comparing predicted role to ground truth for a file."""
+
     file_path: str
     lines: int
     imports: list[str]
@@ -44,6 +46,8 @@ class RoleEvaluationItem:
 
 @dataclass
 class RoleAccuracyResult:
+    """Aggregated evaluation results for file role classification."""
+
     total: int
     correct: int
     accuracy_percentage: float
@@ -51,6 +55,7 @@ class RoleAccuracyResult:
     items: list[RoleEvaluationItem]
 
     def as_dict(self) -> dict[str, Any]:
+        """Convert the accuracy result into a dictionary."""
         return {
             "total": self.total,
             "correct": self.correct,
@@ -124,6 +129,7 @@ def evaluate_role_accuracy(
         data = data[:limit]
 
     def eval_single(row: dict[str, Any]) -> RoleEvaluationItem:
+        """Evaluate a single dataset row against the classification model."""
         expected = row["ground_truth_role"].lower().strip()
         file_path = row["file_path"]
         lines = int(row.get("lines", 10))

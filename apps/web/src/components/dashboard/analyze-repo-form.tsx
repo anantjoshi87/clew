@@ -1,9 +1,17 @@
 "use client";
 
-import React, { useActionState } from "react";
+import React, { useActionState, useState } from "react";
 import { submitRepositoryAction, type SubmitRepoState } from "@/server/actions";
 
-export function AnalyzeRepoForm() {
+export function AnalyzeRepoForm({ initialRepo = "" }: { initialRepo?: string }) {
+  const [prevInitialRepo, setPrevInitialRepo] = useState(initialRepo);
+  const [repoValue, setRepoValue] = useState(initialRepo);
+
+  if (initialRepo !== prevInitialRepo) {
+    setPrevInitialRepo(initialRepo);
+    setRepoValue(initialRepo);
+  }
+
   const [state, formAction, isPending] = useActionState<SubmitRepoState | null, FormData>(
     submitRepositoryAction,
     null
@@ -17,6 +25,8 @@ export function AnalyzeRepoForm() {
             type="text"
             name="repoUrl"
             id="repo-url-input"
+            value={repoValue}
+            onChange={(e) => setRepoValue(e.target.value)}
             required
             disabled={isPending}
             placeholder="e.g. https://github.com/owner/repo or owner/repo"

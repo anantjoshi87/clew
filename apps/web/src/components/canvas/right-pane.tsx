@@ -14,7 +14,7 @@
 
 "use client";
 
-import React, { useMemo, useState, useEffect, useCallback } from "react";
+import React, { useMemo, useState, useEffect, useCallback, useSyncExternalStore, useRef } from "react";
 import { useRouter } from "next/navigation";
 import type { ParsedFile, ParsedEdge, CoverageSummary, ParsedRoute } from "../../../parser/types";
 import type { FoldedNode } from "@/lib/graph/types";
@@ -46,6 +46,7 @@ import {
 } from "@/server/explain-actions";
 import { reanalyseRepositoryAction } from "@/server/actions";
 import { ExplanationRenderer, renderPathWithBreaks } from "./explanation-renderer";
+import { AskPanel } from "./ask-panel";
 
 export interface RightPaneProps {
   analysisId?: string;
@@ -87,6 +88,9 @@ export function RightPane({
   onDeselect,
 }: RightPaneProps) {
   const router = useRouter();
+  // Primary pane mode: Overview vs Ask (Ask replaces pane, toggling out returns to selected)
+  const [paneMode, setPaneMode] = useState<"overview" | "ask">("overview");
+
   // Tab state survives changing selection
   const [activeTab, setActiveTab] = useState<"structure" | "explanation">("structure");
 
@@ -267,22 +271,34 @@ export function RightPane({
   const DEFAULT_WIDTH = 360;
   const MIN_WIDTH = 280;
   const MAX_WIDTH = 640;
+  const STORAGE_KEY = "clew_right_pane_width";
 
-  const [paneWidth, setPaneWidth] = useState<number>(() => {
-    if (typeof window === "undefined") return DEFAULT_WIDTH;
-    try {
-      const saved = localStorage.getItem("clew_right_pane_width");
-      if (saved) {
-        const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= MIN_WIDTH && parsed <= MAX_WIDTH) {
-          return parsed;
+  const storedWidth = useSyncExternalStore(
+    (callback) => {
+      window.addEventListener("storage", callback);
+      return () => window.removeEventListener("storage", callback);
+    },
+    () => {
+      if (typeof window === "undefined") return DEFAULT_WIDTH;
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = parseInt(saved, 10);
+          if (!isNaN(parsed) && parsed >= MIN_WIDTH && parsed <= MAX_WIDTH) {
+            return parsed;
+          }
         }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage access errors
-    }
-    return DEFAULT_WIDTH;
-  });
+      return DEFAULT_WIDTH;
+    },
+    () => DEFAULT_WIDTH
+  );
+
+  const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
+  const dragWidthRef = useRef<number | null>(null);
+  const paneWidth = draggedWidth ?? storedWidth;
   const [isDragging, setIsDragging] = useState(false);
 
   // Drag-to-resize listener
@@ -296,19 +312,23 @@ export function RightPane({
 
     const handleMouseMove = (e: MouseEvent) => {
       const newWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - e.clientX));
-      setPaneWidth(newWidth);
+      dragWidthRef.current = newWidth;
+      setDraggedWidth(newWidth);
     };
 
     const handleMouseUp = () => {
       setIsDragging(false);
-      setPaneWidth((current) => {
+      const finalWidth = dragWidthRef.current;
+      dragWidthRef.current = null;
+      if (finalWidth !== null) {
         try {
-          localStorage.setItem("clew_right_pane_width", String(current));
+          localStorage.setItem(STORAGE_KEY, String(finalWidth));
+          window.dispatchEvent(new Event("storage"));
         } catch {
           // Ignore storage access errors
         }
-        return current;
-      });
+      }
+      setDraggedWidth(null);
     };
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -947,6 +967,7 @@ export function RightPane({
 
   return (
     <aside
+      suppressHydrationWarning
       className={`relative flex h-full shrink-0 flex-col min-w-0 w-full max-w-full overflow-x-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-panel)] ${
         isDragging ? "select-none" : ""
       }`}
@@ -969,35 +990,35 @@ export function RightPane({
           }`}
         />
       </div>
-      {/* Top Header with Tabs & Deselect */}
+      {/* Top Header with Mode Tabs: Overview vs Ask */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5">
         <div className="flex items-center gap-1 h-full">
           <button
             type="button"
-            onClick={() => setActiveTab("structure")}
-            className={`h-full px-2 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
-              activeTab === "structure"
+            onClick={() => setPaneMode("overview")}
+            className={`h-full px-2.5 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+              paneMode === "overview"
                 ? "text-foreground border-b-2 border-zinc-900 dark:border-zinc-200 font-semibold"
                 : "text-muted-foreground hover:text-foreground border-b-2 border-transparent"
             }`}
           >
-            Structure
+            Overview
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab("explanation")}
-            className={`h-full px-2 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
-              activeTab === "explanation"
+            onClick={() => setPaneMode("ask")}
+            className={`h-full px-2.5 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+              paneMode === "ask"
                 ? "text-foreground border-b-2 border-zinc-900 dark:border-zinc-200 font-semibold"
                 : "text-muted-foreground hover:text-foreground border-b-2 border-transparent"
             }`}
           >
-            Explanation
+            Ask
           </button>
         </div>
 
         <div className="flex items-center gap-1.5">
-          {selectedId ? (
+          {paneMode === "overview" && selectedId ? (
             <>
               <span className="font-mono text-[10px] text-muted-foreground uppercase">
                 {selectedFile ? "File" : "Folder"}
@@ -1014,18 +1035,55 @@ export function RightPane({
                 <X className="h-3 w-3" />
               </button>
             </>
-          ) : (
+          ) : paneMode === "overview" ? (
             <span className="font-mono text-[10px] text-muted-foreground uppercase">
               Repository
             </span>
-          )}
+          ) : selectedFile ? (
+            <span
+              className="font-mono text-[10px] text-muted-foreground truncate max-w-[140px]"
+              title={selectedFile.path}
+            >
+              {selectedFile.name}
+            </span>
+          ) : null}
         </div>
       </div>
 
-      {/* Pane Content */}
-      <div className="flex flex-1 flex-col min-w-0 w-full max-w-full overflow-x-hidden overflow-y-auto p-3 pb-8 text-foreground">
-        {/* TAB: EXPLANATION */}
-        {activeTab === "explanation" && (
+      <div className={`flex flex-col flex-1 min-h-0 ${paneMode === "overview" ? "" : "hidden"}`}>
+          {/* Sub-header with Structure & Explanation tabs for Overview mode */}
+          <div className="flex h-8 shrink-0 items-center border-b border-[var(--border-subtle)] bg-zinc-50/50 dark:bg-zinc-900/30 px-2.5">
+            <div className="flex items-center gap-1 h-full">
+              <button
+                type="button"
+                onClick={() => setActiveTab("structure")}
+                className={`h-full px-2 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+                  activeTab === "structure"
+                    ? "text-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Structure
+              </button>
+              <span className="text-muted-foreground/30 text-xs select-none">/</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab("explanation")}
+                className={`h-full px-2 text-xs font-mono font-medium relative flex items-center transition-colors cursor-pointer ${
+                  activeTab === "explanation"
+                    ? "text-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Explanation
+              </button>
+            </div>
+          </div>
+
+          {/* Pane Content */}
+          <div className="flex flex-1 flex-col min-w-0 w-full max-w-full overflow-x-hidden overflow-y-auto p-3 pb-8 text-foreground">
+            {/* TAB: EXPLANATION */}
+            {activeTab === "explanation" && (
           <div className="flex flex-1 flex-col min-w-0 w-full max-w-full overflow-x-hidden space-y-3">
             <div className="min-w-0 flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
               <div className="min-w-0 flex-1">
@@ -1689,7 +1747,7 @@ export function RightPane({
                     <DeleteRepoButton
                       projectId={projectId}
                       projectName={repoName}
-                      onDeleted={() => router.push("/")}
+                      onDeleted={() => router.push("/workspace")}
                     />
                   </div>
                 )}
@@ -1697,6 +1755,19 @@ export function RightPane({
             )}
           </>
         )}
+      </div>
+      </div>
+
+      <div className={`flex flex-col flex-1 min-h-0 ${paneMode === "ask" ? "" : "hidden"}`}>
+        <AskPanel
+          analysisId={analysisId}
+          repoName={repoName}
+          selectedFile={selectedFile}
+          selectedFolder={selectedFolderNode}
+          files={files}
+          onSelectFile={handleSelectFilePath}
+          onClearSelection={onDeselect}
+        />
       </div>
     </aside>
   );
