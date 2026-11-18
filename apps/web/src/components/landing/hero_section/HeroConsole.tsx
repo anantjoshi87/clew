@@ -13,7 +13,6 @@
 "use client";
 
 import React, { useState, useTransition } from "react";
-import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { submitRepositoryAction } from "@/server/actions";
@@ -22,16 +21,13 @@ const QUICK_FILL_REPOS = [
   "https://github.com/anantjoshi87/clew"
 ] as const;
 
+
+
 export function HeroConsole() {
-  const { isSignedIn } = useAuth();
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-
-  if (isSignedIn) {
-    return null;
-  }
 
   const validateUrl = (raw: string): string | null => {
     const trimmed = raw.trim();
@@ -59,13 +55,12 @@ export function HeroConsole() {
     setError(null);
     const cleanRepo = url.trim();
 
-    if (!isSignedIn) {
-      // Carry URL through sign-in and resume seamlessly at /workspace
-      const targetUrl = `/workspace?repo=${encodeURIComponent(cleanRepo)}`;
-      const signInUrl = `/sign-in?redirect_url=${encodeURIComponent(targetUrl)}`;
-      router.push(signInUrl);
-      return;
-    }
+    // Carry URL through sign-in and resume seamlessly at /workspace
+    const targetUrl = `/workspace?repo=${encodeURIComponent(cleanRepo)}`;
+    const signInUrl = `/sign-in?redirect_url=${encodeURIComponent(targetUrl)}`;
+    router.push(signInUrl);
+    return;
+    
 
     // Signed in: execute server action
     startTransition(async () => {
@@ -166,4 +161,3 @@ export function HeroConsole() {
     </div>
   );
 }
-

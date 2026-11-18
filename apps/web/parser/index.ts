@@ -44,7 +44,7 @@ function extractEdges(
   sourceFile: import("ts-morph").SourceFile,
   absolutePath: string,
   root: string,
-  aliases: import("./resolve.js").PathAliases
+  aliases: import("./resolve.ts").PathAliases
 ): ParsedEdge[] {
   const edges: ParsedEdge[] = [];
 
@@ -278,7 +278,7 @@ export async function parse(
       fanOut: 0,
     };
 
-    const exp = extractModuleExports(sourceFile);
+    const exp : Array<string> = extractModuleExports(sourceFile);
     if (exp.length > 0) {
       file.exports = exp;
     }

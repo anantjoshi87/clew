@@ -191,11 +191,15 @@ export async function startOrGetAnalysis(
   const { normalizedUrl, owner, repo } = normalizeRepoUrl(inputUrl);
 
   // 1. Check if project already exists for this repository URL
-  const { data: projectData } = await supabase
+  const { data: projectData, error: projectErr } = await supabase
     .from("projects")
     .select("id, name, repo_url, default_branch")
     .eq("repo_url", normalizedUrl)
     .maybeSingle();
+
+  if (projectErr) {
+    throw new Error(`Failed to find project: ${projectErr.message}`);
+  }
 
   let projectId: string;
 
